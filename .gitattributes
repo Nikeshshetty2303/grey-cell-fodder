@@ -1,0 +1,7 @@
+# Normalize line endings in the repo so Windows and Linux agree (CI runs on Linux).
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary

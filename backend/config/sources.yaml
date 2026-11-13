@@ -1,0 +1,26 @@
+# Phase 0 sources. HF Daily Papers is deferred to Phase 1 (see docs/phase-0.md).
+#
+# Shape is validated into typed settings on Day 1; until then this file is the single source
+# of truth for what runs.
+
+hackernews:
+  enabled: true
+  mode: front_page # one Algolia request; no key
+  limit: 60
+
+arxiv:
+  enabled: true
+  categories: [cs.AI, cs.CL, cs.LG] # queried together, newest first
+  max_results: 100
+
+rss:
+  enabled: true
+  feeds:
+    - name: example-substack
+      url: https://example.substack.com/feed
+      lane: pinned # pinned | discovery
+
+youtube:
+  enabled: true
+  channels: [] # channel IDs (UC...); channel RSS needs no API key
+  max_videos_per_channel: 15

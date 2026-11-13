@@ -1,0 +1,4 @@
+# Placeholder. Used from Phase 1; every run records a hash of this file so a feed is
+# reproducible. Keep weights here, never in code.
+
+version: 0
