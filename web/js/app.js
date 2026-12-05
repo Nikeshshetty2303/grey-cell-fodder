@@ -7,17 +7,17 @@ import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
 } from "./render.js?v=provider-limits";
 import { providerName, runTime, plural } from "./format.js";
-import { showSources, sourceSettings } from "./sources.js?v=substack-profile";
+import { showSources, sourceSettings } from "./sources.js?v=discovery-providers";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  main: $("main"), run: $("run"), runLabel: $("run-label"), hint: $("stage-hint"),
+  main: $("main"), run: $("run"), runLabel: $("run-label"),
   meta: $("stage-meta"), status: $("status"), filters: $("filters"), viewing: $("viewing"),
-  buckets: $("buckets"), history: $("history"), historyList: $("history-list"),
+  buckets: $("buckets"), feedEmpty: $("feed-empty"), historyList: $("history-list"),
   historyEmpty: $("history-empty"), historyClear: $("history-clear"),
-  historyToggle: $("history-toggle"), scrim: $("scrim"), theme: $("theme-toggle"),
+  theme: $("theme-toggle"),
   discovery: $("discover"), domain: $("domain-select"),
-  settings: $("settings-dialog"), settingsOpen: $("settings-open"),
+  sources: $("view-sources"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
   discoveryProfile: $("discovery-profile"),
 };
@@ -34,17 +34,25 @@ const state = {
 };
 
 let domains = {};
-const settingsSections = [...ui.settings.querySelectorAll("[aria-controls]")];
+const views = [...ui.main.querySelectorAll("[data-view]")];
+const navLinks = [...document.querySelectorAll("[data-route]")];
+const settingsSections = [...ui.sources.querySelectorAll("[aria-controls]")];
+let activeView = views[0];
 const currentRun = () => state.runs.find((r) => r.id === state.viewId) ?? null;
 const latestId = () => state.runs[0]?.id ?? null;
 
 /* ---------- rendering ---------- */
 function setMainState(s) { ui.main.dataset.state = s; }
 
+function paintEmptyState() {
+  ui.feedEmpty.hidden = Boolean(currentRun() || state.running || ui.status.childElementCount);
+}
+
 function paint() {
   const run = currentRun();
   const theme = document.documentElement.dataset.theme;
   renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
+  paintEmptyState();
 
   if (!run) {
     ui.filters.hidden = true; ui.viewing.hidden = true; ui.meta.hidden = true;
@@ -61,11 +69,19 @@ function paint() {
   strong.textContent = plural(run.items.length, "item");
   ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${runTime(run.at).toLowerCase()}`);
 
-  renderFilters(ui.filters, groups, run.items.length, state.filter, (key) => { state.filter = key; paint(); });
+  renderFilters(ui.filters, groups, run.items.length, state.filter, (key) => {
+    state.filter = key;
+    paint();
+    ui.filters.querySelector('[aria-pressed="true"]').focus();
+  });
   const feedOptions = {
     coverage: run.coverage ?? {},
     active: state.filter, collapsed: state.collapsed, readSet: state.read,
-    onToggle: (p) => { state.collapsed.has(p) ? state.collapsed.delete(p) : state.collapsed.add(p); paint(); },
+    onToggle: (p) => {
+      state.collapsed.has(p) ? state.collapsed.delete(p) : state.collapsed.add(p);
+      paint();
+      document.getElementById(`bucket-${p}`).previousElementSibling.focus();
+    },
     onOpen: (key) => { markRead(state.read, key); },
   };
   if ((run.discover ?? run.discoverAI) && state.filter === "all") {
@@ -88,11 +104,13 @@ function paint() {
 
 function showStatus(text, kind = "info") {
   ui.status.replaceChildren();
-  if (!text) return;
-  const p = document.createElement("p");
-  p.className = "msg" + (kind === "error" ? " error" : "");
-  p.textContent = text;
-  ui.status.append(p);
+  if (text) {
+    const p = document.createElement("p");
+    p.className = "msg" + (kind === "error" ? " error" : "");
+    p.textContent = text;
+    ui.status.append(p);
+  }
+  paintEmptyState();
 }
 
 /* ---------- actions ---------- */
@@ -103,7 +121,8 @@ function openRun(id) {
   setMainState("done");
   showStatus("");
   paint();
-  closeDrawer();
+  if (activeView.dataset.view === "feed") $("feed-title").focus();
+  else location.hash = "feed";
 }
 
 async function run() {
@@ -112,7 +131,6 @@ async function run() {
   ui.run.disabled = true;
   ui.domain.disabled = true;
   ui.runLabel.textContent = "Running";
-  ui.hint.textContent = "Fetching from your sources…";
   const hadRun = state.viewId !== null;
   setMainState("running");
   showStatus("Fetching from your sources…");
@@ -128,7 +146,7 @@ async function run() {
     const discover = ui.discovery.checked;
     const { items, coverage } = await runRefresh(domain, sourceSettings(domain), discover);
     if (!Array.isArray(items) || items.length === 0) {
-      showStatus("No items returned. Check which sources and targets are active in Settings.", "error");
+      showStatus("No items returned. Check which providers and targets are active in Sources.", "error");
       setMainState(hadRun ? "done" : "idle");
       return;
     }
@@ -149,7 +167,7 @@ async function run() {
     ui.run.disabled = false;
     ui.domain.disabled = !Object.keys(domains).length;
     ui.runLabel.textContent = "Run";
-    ui.hint.textContent = "Pulls the latest from your sources. Nothing runs in the background.";
+    paintEmptyState();
   }
 }
 
@@ -169,6 +187,7 @@ function changeDomain(domain) {
   showStatus("");
   setMainState(state.viewId ? "done" : "idle");
   paint();
+  if (activeView === ui.sources) paintSources();
 }
 
 function paintDiscoveryProfile() {
@@ -198,14 +217,32 @@ function paintDiscoveryProfile() {
   ui.discoveryProfile.append(details);
 }
 
-/* ---------- drawer (mobile) ---------- */
-function openDrawer() {
-  ui.history.classList.add("open"); ui.scrim.hidden = false;
-  ui.historyToggle.setAttribute("aria-expanded", "true");
+function paintSources() {
+  const profile = domains[state.domain];
+  ui.settingsDomain.textContent = profile?.name ?? ui.domain.selectedOptions[0]?.text ?? "";
+  const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
+  const active = section.getAttribute("aria-controls");
+  if (active === "settings-sources") showSources(state.domain, profile?.discovery.queries);
+  if (active === "settings-discovery") {
+    paintDiscoveryProfile();
+    showSources(state.domain, profile?.discovery.queries, true);
+  }
 }
-function closeDrawer() {
-  ui.history.classList.remove("open"); ui.scrim.hidden = true;
-  ui.historyToggle.setAttribute("aria-expanded", "false");
+
+function navigate(focusHeading = false) {
+  const route = location.hash.slice(1);
+  if (route === "main") return;
+  activeView = views.find((view) => view.dataset.view === route) ?? views[0];
+  for (const view of views) view.hidden = view !== activeView;
+  for (const link of navLinks) {
+    if (link.dataset.route === activeView.dataset.view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  if (activeView === ui.sources) paintSources();
+  if (focusHeading) {
+    window.scrollTo(0, 0);
+    activeView.querySelector("h1").focus({ preventScroll: true });
+  }
 }
 
 /* ---------- wiring ---------- */
@@ -219,10 +256,10 @@ ui.domain.addEventListener("change", () => {
   changeDomain(ui.domain.value);
   saveDomain(state.domain);
 });
-ui.settingsOpen.addEventListener("click", () => {
-  ui.settingsDomain.textContent = domains[state.domain]?.name ?? ui.domain.selectedOptions[0]?.text;
-  ui.settings.showModal();
-  settingsSections.find((button) => button.getAttribute("aria-pressed") === "true").click();
+window.addEventListener("hashchange", () => navigate(true));
+document.querySelector(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  ui.main.focus();
 });
 for (const button of settingsSections) {
   button.addEventListener("click", () => {
@@ -232,17 +269,10 @@ for (const button of settingsSections) {
       section.setAttribute("aria-pressed", String(id === active));
       $(id).hidden = id !== active;
     }
-    if (active === "settings-sources") {
-      showSources(state.domain, domains[state.domain]?.discovery.queries);
-    }
-    if (active === "settings-discovery") paintDiscoveryProfile();
+    paintSources();
   });
 }
 ui.run.addEventListener("click", run);
-ui.historyToggle.addEventListener("click", () =>
-  ui.history.classList.contains("open") ? closeDrawer() : openDrawer());
-ui.scrim.addEventListener("click", closeDrawer);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
 ui.historyClear.addEventListener("click", () => {
   if (!confirm("Clear run history for this domain? Read marks stay.")) return;
@@ -274,8 +304,8 @@ async function initializeDomain() {
     changeDomain(DEFAULT_DOMAIN);
   } finally {
     ui.run.disabled = false;
-    ui.settingsOpen.disabled = false;
   }
 }
 
+navigate();
 initializeDomain();

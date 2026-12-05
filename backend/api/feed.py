@@ -40,8 +40,9 @@ class ProviderSettings(BaseModel):
     display_limit: PositiveInt | None = None
     defaults: dict[str, bool] = Field(default_factory=dict)
     custom: list[CustomTarget] = Field(default_factory=list, max_length=25)
+    discovery: list[CustomTarget] = Field(default_factory=list, max_length=25)
 
-    @field_validator("custom")
+    @field_validator("custom", "discovery")
     @classmethod
     def unique_ids(cls, targets: list[CustomTarget]) -> list[CustomTarget]:
         if len({target.id for target in targets}) != len(targets):
@@ -79,6 +80,24 @@ def sources(profile: Annotated[DomainProfile, Depends(domain_profile)]) -> list[
     return load_sources(profile)
 
 
+def _custom_target(provider: str, custom: CustomTarget) -> SourceTarget:
+    address = custom.target
+    if provider == "substack":
+        try:
+            address = str(publication_feed_url(address))
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    if provider == "youtube" and not re.fullmatch(r"@[^\s/@?#]+", address):
+        raise HTTPException(422, "Enter a YouTube channel handle starting with @.")
+    return SourceTarget(
+        id=f"{USER_TARGET_PREFIX}{custom.id}",
+        name=custom.name,
+        kind=TARGET_KINDS[provider],
+        target=address,
+        enabled=custom.enabled,
+    )
+
+
 def configure_sources(
     settings: dict[ManagedProvider, ProviderSettings], profile: DomainProfile | None = None
 ) -> list[Source]:
@@ -94,24 +113,7 @@ def configure_sources(
             source.display_limit = preferences.display_limit
         for default in source.targets:
             default.enabled = preferences.defaults.get(default.id, default.enabled)
-        for custom in preferences.custom:
-            address = custom.target
-            if source.name == "substack":
-                try:
-                    address = str(publication_feed_url(address))
-                except ValueError as error:
-                    raise HTTPException(422, str(error)) from None
-            if source.name == "youtube" and not re.fullmatch(r"@[^\s/@?#]+", address):
-                raise HTTPException(422, "Enter a YouTube channel handle starting with @.")
-            source.targets.append(
-                SourceTarget(
-                    id=f"{USER_TARGET_PREFIX}{custom.id}",
-                    name=custom.name,
-                    kind=TARGET_KINDS[source.name],
-                    target=address,
-                    enabled=custom.enabled,
-                )
-            )
+        source.targets.extend(_custom_target(provider, custom) for custom in preferences.custom)
     return configured
 
 
@@ -125,8 +127,16 @@ async def refresh(
 ) -> list[ContentItem]:
     configured = configure_sources(settings or {}, profile)
     enabled = discover_ai if discover is None else discover
+    substack = (settings or {}).get("substack")
+    publications = (
+        [_custom_target("substack", custom) for custom in substack.discovery if custom.enabled]
+        if enabled and substack and substack.enabled is not False
+        else []
+    )
     try:
-        items, coverage = await refresh_feed(configured, profile.discovery, discover=enabled)
+        items, coverage = await refresh_feed(
+            configured, profile.discovery, discover=enabled, substack_publications=publications
+        )
     except httpx.HTTPError:
         raise HTTPException(
             status_code=502,

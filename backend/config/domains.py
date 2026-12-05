@@ -12,7 +12,9 @@ DOMAINS_PATH = Path(__file__).with_suffix(".json")
 
 class DiscoveryConfig(BaseModel):
     topics: dict[str, list[str]] = Field(default_factory=dict)
-    queries: dict[Literal["hacker_news", "arxiv"], dict[str, str]] = Field(default_factory=dict)
+    queries: dict[Literal["hacker_news", "arxiv", "youtube"], dict[str, str]] = Field(
+        default_factory=dict
+    )
 
 
 class DomainProfile(BaseModel):

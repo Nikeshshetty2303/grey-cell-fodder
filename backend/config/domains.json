@@ -9,6 +9,9 @@
         "Model inference": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
       },
       "queries": {
+        "youtube": {
+          "AI engineering": "LLM evaluation|AI agents|LLM inference"
+        },
         "hacker_news": {
           "AI engineering": "LLM",
           "Model evaluation": "LLM evaluation",

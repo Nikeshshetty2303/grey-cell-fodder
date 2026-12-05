@@ -1,8 +1,10 @@
 import { providerName } from "./format.js";
 import { loadSourcePreferences, saveSourcePreferences } from "./store.js?v=provider-limits";
 
-const cards = document.querySelector("#source-cards");
-const status = document.querySelector("#sources-status");
+const sourceCards = document.querySelector("#source-cards");
+const sourceStatus = document.querySelector("#sources-status");
+const discoveryCards = document.querySelector("#discovery-cards");
+const discoveryStatus = document.querySelector("#discovery-status");
 const template = document.querySelector("#source-card");
 const fields = {
   youtube: ["Channel handle", "@AndrejKarpathy", "@[^\\s/@?#]+"],
@@ -18,6 +20,7 @@ const icons = {
 };
 
 const draftsByDomain = new Map();
+const discoveryDraftsByDomain = new Map();
 const catalogs = new Map();
 let displayedDomain;
 
@@ -26,11 +29,14 @@ export function sourceSettings(domain) {
   const drafts = draftsByDomain.get(domain) ?? {};
   return Object.fromEntries(
     [...new Set([...Object.keys(preferences), ...Object.keys(drafts)])].map((provider) => {
-      const { enabled, display_limit, defaults, custom = [] } = preferences[provider] ?? {};
-      const targets = [...custom, ...(drafts[provider] ?? [])];
+      const { enabled, display_limit, defaults, custom = [], discovery = [] } = preferences[provider] ?? {};
+      const serialize = ({ id, name, target, enabled }) => ({ id, name, target, enabled });
       return [provider, {
         enabled, display_limit, defaults,
-        custom: targets.map(({ id, name, target, enabled }) => ({ id, name, target, enabled })),
+        custom: [...custom, ...(drafts[provider] ?? [])].map(serialize),
+        discovery: provider === "substack"
+          ? [...discovery, ...(discoveryDraftsByDomain.get(domain) ?? [])].map(serialize)
+          : undefined,
       }];
     }),
   );
@@ -74,7 +80,7 @@ function preferencesFor(domain) {
   return preferencesByDomain.get(domain);
 }
 
-function persist(domain) {
+function persist(domain, status) {
   if (saveSourcePreferences(domain, preferencesFor(domain))) {
     status.textContent = "";
   } else {
@@ -97,7 +103,7 @@ function action(label, description, onClick) {
   return button;
 }
 
-function limitControl(label, name, value, onChange) {
+function limitControl(label, name, value, onChange, status) {
   const control = node("label", "source-limit");
   const input = node("input", "");
   input.type = "number";
@@ -130,11 +136,15 @@ function icon(provider) {
   return svg;
 }
 
-function renderCard(source, domain, hasDiscovery) {
+function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
   const provider = source.name;
-  const name = providerName(provider);
+  const name = discoveryOnly ? "Substack discovery publications" : providerName(provider);
+  const status = discoveryOnly ? discoveryStatus : sourceStatus;
   const settings = preferencesFor(domain)[provider] ??= { defaults: {}, custom: [] };
-  const temporary = draftsByDomain.get(domain)[provider] ??= [];
+  const saved = discoveryOnly ? (settings.discovery ??= []) : settings.custom;
+  const temporary = discoveryOnly
+    ? discoveryDraftsByDomain.get(domain)
+    : (draftsByDomain.get(domain)[provider] ??= []);
   const card = template.content.firstElementChild.cloneNode(true);
   const header = card.querySelector(".source-expand");
   const body = card.querySelector(".source-body");
@@ -146,7 +156,7 @@ function renderCard(source, domain, hasDiscovery) {
   const targetInput = form.elements.namedItem("target");
   const isSubstack = provider === "substack";
   const [label, placeholder, pattern] = fields[provider];
-  body.id = `source-${provider}`;
+  body.id = discoveryOnly ? "discovery-substack" : `source-${provider}`;
   header.setAttribute("aria-controls", body.id);
   header.querySelector("strong").textContent = name;
   card.querySelector(".source-icon").append(icon(provider));
@@ -163,7 +173,7 @@ function renderCard(source, domain, hasDiscovery) {
     nameInput.required = false;
     nameInput.placeholder = "Optional";
     const help = node("small", "sources-note", "Paste a writer profile, publication link, or Substack slug.");
-    help.id = "substack-target-help";
+    help.id = `${body.id}-target-help`;
     targetInput.setAttribute("aria-describedby", help.id);
     targetInput.after(help);
     profileLink.hidden = true;
@@ -184,20 +194,30 @@ function renderCard(source, domain, hasDiscovery) {
   toggle.checked = settings.enabled ?? source.enabled;
   const limitNote = node("p", "sources-note source-coverage-note");
   limitNote.setAttribute("role", "status");
-  body.prepend(limitControl("Items per run", name, settings.display_limit ?? source.display_limit ?? 10, (value) => {
-    settings.display_limit = value;
-    persist(domain);
-    updateCount();
-  }), limitNote);
+  if (discoveryOnly) {
+    toggle.remove();
+    header.setAttribute("aria-expanded", "true");
+    body.hidden = false;
+    card.querySelector(".source-add summary").textContent = "Add publication";
+  } else {
+    body.prepend(limitControl("Items per run", name, settings.display_limit ?? source.display_limit ?? 10, (value) => {
+      settings.display_limit = value;
+      persist(domain, status);
+      updateCount();
+    }, status), limitNote);
+  }
 
   function updateCount() {
     const active = list.querySelectorAll("input:checked").length;
     const total = list.children.length;
-    const targetSummary = total ? `${active} of ${total} active` : "No saved targets";
+    const targetSummary = total
+      ? `${active} of ${total} active`
+      : (discoveryOnly ? "No publications" : "No saved targets");
     count.textContent = toggle.checked
-      ? (!total && hasDiscovery ? "Discovery only" : targetSummary)
-      : "Off";
+      ? (!total && hasDiscovery && !discoveryOnly ? "Discovery only" : targetSummary)
+      : (discoveryOnly ? "Provider off" : "Off");
     card.classList.toggle("source-inactive", !toggle.checked);
+    if (discoveryOnly) return;
     const limit = settings.display_limit ?? source.display_limit ?? 10;
     limitNote.hidden = !toggle.checked || active <= limit;
     limitNote.textContent = `${active} active targets share ${limit} result slots. Some targets may be left out.`;
@@ -217,15 +237,15 @@ function renderCard(source, domain, hasDiscovery) {
     input.addEventListener("change", () => {
       if (kind === "Default") settings.defaults[target.id] = input.checked;
       else target.enabled = input.checked;
-      if (kind !== "This session") persist(domain);
+      if (kind !== "This session") persist(domain, status);
       updateCount();
     });
     controls.append(node("span", "source-target-kind", kind), input);
     if (kind === "This session") {
       controls.append(action("Keep", `Keep ${target.name}`, () => {
         temporary.splice(temporary.indexOf(target), 1);
-        settings.custom.push(target);
-        persist(domain);
+        saved.push(target);
+        persist(domain, status);
         addRow(target, "Saved").querySelector("input").focus();
         row.remove();
         updateCount();
@@ -233,9 +253,9 @@ function renderCard(source, domain, hasDiscovery) {
     }
     if (kind !== "Default") {
       controls.append(action("Delete", `Delete ${target.name}`, () => {
-        const targets = kind === "Saved" ? settings.custom : temporary;
+        const targets = kind === "Saved" ? saved : temporary;
         targets.splice(targets.indexOf(target), 1);
-        if (kind === "Saved") persist(domain);
+        if (kind === "Saved") persist(domain, status);
         row.remove();
         updateCount();
         card.querySelector(".source-add summary").focus();
@@ -247,7 +267,7 @@ function renderCard(source, domain, hasDiscovery) {
   }
 
   for (const [targets, kind] of [
-    [source.targets, "Default"], [settings.custom, "Saved"], [temporary, "This session"],
+    [discoveryOnly ? [] : source.targets, "Default"], [saved, "Saved"], [temporary, "This session"],
   ]) {
     for (const target of targets) addRow(target, kind);
   }
@@ -256,14 +276,16 @@ function renderCard(source, domain, hasDiscovery) {
     body.hidden = !body.hidden;
     header.setAttribute("aria-expanded", String(!body.hidden));
   });
-  toggle.addEventListener("change", () => {
-    settings.enabled = toggle.checked;
-    persist(domain);
-    updateCount();
-  });
+  if (!discoveryOnly) {
+    toggle.addEventListener("change", () => {
+      settings.enabled = toggle.checked;
+      persist(domain, status);
+      updateCount();
+    });
+  }
   function addTarget(name, target) {
-    if (settings.custom.length + temporary.length >= 25) {
-      status.textContent = "Each provider can have up to 25 added targets.";
+    if (saved.length + temporary.length >= 25) {
+      status.textContent = "This list can have up to 25 added targets.";
       return;
     }
     const added = { id: crypto.randomUUID(), name, target, enabled: true };
@@ -353,9 +375,12 @@ function renderCard(source, domain, hasDiscovery) {
   return card;
 }
 
-export async function showSources(domain, queries = {}) {
+export async function showSources(domain, queries = {}, discoveryOnly = false) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
+  if (!discoveryDraftsByDomain.has(domain)) discoveryDraftsByDomain.set(domain, []);
+  const cards = discoveryOnly ? discoveryCards : sourceCards;
+  const status = discoveryOnly ? discoveryStatus : sourceStatus;
   cards.replaceChildren();
   status.textContent = "Loading sources…";
   try {
@@ -366,8 +391,16 @@ export async function showSources(domain, queries = {}) {
       catalogs.set(domain, sources);
     }
     if (displayedDomain !== domain) return;
-    cards.replaceChildren(...catalogs.get(domain).map((source) =>
-      renderCard(source, domain, Object.keys(queries[source.name] ?? {}).length > 0)));
+    const sources = catalogs.get(domain).filter((source) => !discoveryOnly || source.name === "substack");
+    cards.replaceChildren(...sources.map((source) => renderCard(
+      source, domain,
+      Object.keys(queries[source.name] ?? {}).length > 0
+        || (source.name === "substack" && [
+          ...(preferencesFor(domain).substack?.discovery ?? []),
+          ...discoveryDraftsByDomain.get(domain),
+        ].some((target) => target.enabled)),
+      discoveryOnly,
+    )));
     status.textContent = "";
   } catch {
     if (displayedDomain === domain) status.textContent = "Could not load sources. Reopen Settings to retry.";

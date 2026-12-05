@@ -7,104 +7,135 @@
   <meta name="color-scheme" content="dark light">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=substack-profile">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=reading-room-accents">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
   </script>
 </head>
 <body>
+  <canvas id="ambient-neurons" aria-hidden="true"></canvas>
+  <a class="skip-link" href="#main">Skip to content</a>
   <div class="app">
-    <header class="topbar">
-      <a class="wordmark" href="./" aria-label="Grey Cell Fodder, home">Grey Cell Fodder</a>
-      <div class="topbar-actions">
+    <aside class="sidebar">
+      <a class="wordmark" href="#feed" aria-label="Grey Cell Fodder, feed">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.35">
+            <path d="M5 7l7 5 6-6M12 12l6 6m-6-6-6 6"/>
+            <circle cx="5" cy="7" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="2.3" fill="currentColor"/>
+            <circle cx="18" cy="6" r="1.45" fill="currentColor"/><circle cx="18" cy="18" r="1.45" fill="currentColor"/><circle cx="6" cy="18" r="1.45" fill="currentColor"/>
+          </svg>
+        </span>
+        Grey Cell Fodder
+      </a>
+      <nav class="workspace-nav" aria-label="Main navigation">
+        <a href="#feed" data-route="feed" aria-current="page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h11"/></svg>
+          <span>Feed</span>
+        </a>
+        <a href="#sources" data-route="sources">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M7 7h1m-1 10h1"/></svg>
+          <span>Sources</span>
+        </a>
+        <a href="#history" data-route="history">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 1 2.3 5.8M3.5 6.5V12H9m3-5v5l3 2"/></svg>
+          <span>Run history</span>
+        </a>
+      </nav>
+    </aside>
+
+    <main class="main" id="main" data-state="idle" tabindex="-1">
+      <header class="workspace-tools">
         <label class="domain-select">
           <span>Domain</span>
           <select id="domain-select" disabled>
             <option value="ai-engineering">AI Engineering</option>
           </select>
         </label>
-        <button class="sources-button" id="settings-open" type="button" aria-haspopup="dialog" disabled>Settings</button>
         <button class="icon-btn" id="theme-toggle" type="button" aria-label="Switch to light theme" title="Switch theme">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg>
         </button>
-        <button class="icon-btn history-toggle" id="history-toggle" type="button" aria-label="Open history" aria-expanded="false" aria-controls="history">
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4h4M12 8v4.5l3 1.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </div>
-    </header>
+      </header>
 
-    <main class="main" id="main" data-state="idle">
-      <section class="stage" aria-labelledby="stage-title">
-        <h1 class="visually-hidden" id="stage-title">Run a fetch</h1>
-        <div class="stage-inner">
-          <button class="run" id="run" type="button" disabled>
-            <span class="run-ring" aria-hidden="true"></span>
-            <span class="run-label" id="run-label">Run</span>
-          </button>
-          <label class="discovery-toggle">
-            <input id="discover" class="source-switch" type="checkbox" role="switch">
-            Discover
-          </label>
-          <p class="stage-hint" id="stage-hint">Pulls the latest from your sources. Nothing runs in the background.</p>
+      <section id="view-feed" data-view="feed" aria-labelledby="feed-title">
+        <div class="page-head">
+          <div>
+            <h1 id="feed-title" tabindex="-1">Knowledge feed</h1>
+            <p id="stage-meta" class="page-meta" hidden></p>
+          </div>
+          <div class="feed-actions">
+            <label class="discovery-toggle">
+              <input id="discover" class="source-switch" type="checkbox" role="switch">
+              Discover
+            </label>
+            <button class="run" id="run" type="button" disabled>
+              <span class="run-ring" aria-hidden="true"></span>
+              <span id="run-label">Run</span>
+            </button>
+          </div>
         </div>
-        <div class="stage-meta" id="stage-meta" hidden></div>
+        <div class="status" id="status" role="status" aria-live="polite"></div>
+        <div class="viewing" id="viewing" hidden></div>
+        <nav class="filters" id="filters" aria-label="Filter by source" hidden></nav>
+        <div id="buckets" class="buckets" aria-label="Feed results"></div>
+        <div id="feed-empty" class="empty-state" hidden>
+          <h2>No results yet</h2>
+          <p>Set up your <a href="#sources">sources</a> or enable Discover, then run the feed.</p>
+        </div>
       </section>
 
-      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <section id="view-sources" data-view="sources" aria-labelledby="sources-title" hidden>
+        <div class="page-head">
+          <div>
+            <h1 id="sources-title" tabindex="-1">Sources</h1>
+            <p class="page-meta" id="settings-domain"></p>
+          </div>
+        </div>
+        <nav class="settings-sections" aria-label="Source settings">
+            <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources &amp; limits</button>
+            <button type="button" class="chip" aria-controls="settings-discovery" aria-pressed="false">Discovery</button>
+            <button type="button" class="chip" aria-controls="settings-storage" aria-pressed="false">Storage</button>
+          </nav>
+          <section id="settings-sources" aria-label="Sources and limits">
+            <p class="sources-note">Each provider’s switch and item limit apply to saved targets and discoveries together.</p>
+            <p id="sources-status" role="status"></p>
+            <div class="source-cards" id="source-cards"></div>
+          </section>
+          <section id="settings-discovery" aria-label="Discovery" hidden>
+            <p class="sources-note">Discover searches beyond your saved targets using this domain’s profile.</p>
+            <label class="discovery-toggle">
+              <input id="settings-discover" class="source-switch" type="checkbox" role="switch">
+              Enable discovery for this domain
+            </label>
+            <div id="discovery-profile"></div>
+            <p class="sources-note">Add Substack publications for Discover to check for posts about this domain. They use the same Substack limit as saved targets.</p>
+            <p id="discovery-status" class="sources-note" role="status"></p>
+            <div class="source-cards" id="discovery-cards"></div>
+          </section>
+          <section id="settings-storage" aria-label="Storage" hidden>
+            <dl class="settings-details">
+              <dt>Browser storage</dt>
+              <dd>Run history, kept targets, limits, and discovery preferences are stored in this browser for each domain.</dd>
+              <dt>Database</dt>
+              <dd>SQLite storage is planned. This prototype currently uses browser storage.</dd>
+            </dl>
+          </section>
+      </section>
 
-      <nav class="filters" id="filters" aria-label="Filter by source" hidden></nav>
-
-      <div class="viewing" id="viewing" hidden></div>
-
-      <section class="buckets" id="buckets" aria-label="Sources"></section>
+      <section id="view-history" data-view="history" aria-labelledby="history-title" hidden>
+        <div class="page-head">
+          <h1 id="history-title" tabindex="-1">Run history</h1>
+          <button class="text-btn" id="history-clear" type="button" hidden>Clear history</button>
+        </div>
+        <ol class="history-list" id="history-list"></ol>
+        <div class="empty-state" id="history-empty" hidden>
+          <h2>No runs yet</h2>
+          <p>After your first run, you can return here to revisit its results.</p>
+        </div>
+      </section>
     </main>
-
-    <aside class="history" id="history" aria-label="Run history">
-      <div class="history-head">
-        <h2>History</h2>
-        <button class="text-btn" id="history-clear" type="button" hidden>Clear</button>
-      </div>
-      <ol class="history-list" id="history-list"></ol>
-      <p class="history-empty" id="history-empty">Past runs show up here. Open one to see what it found.</p>
-    </aside>
-    <div class="scrim" id="scrim" hidden></div>
   </div>
-
-  <dialog id="settings-dialog" class="sources-dialog" aria-labelledby="settings-title">
-    <div class="sources-heading">
-      <h2 id="settings-title">Settings</h2>
-      <form method="dialog"><button class="text-btn">Close</button></form>
-    </div>
-    <p class="sources-note" id="settings-domain"></p>
-    <nav class="settings-sections" aria-label="Settings sections">
-      <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources &amp; limits</button>
-      <button type="button" class="chip" aria-controls="settings-discovery" aria-pressed="false">Discovery</button>
-      <button type="button" class="chip" aria-controls="settings-storage" aria-pressed="false">Storage</button>
-    </nav>
-    <section id="settings-sources" aria-label="Sources and limits">
-      <p class="sources-note">Each provider’s switch and item limit apply to saved targets and discoveries together.</p>
-      <p id="sources-status" role="status"></p>
-      <div class="source-cards" id="source-cards"></div>
-    </section>
-    <section id="settings-discovery" aria-label="Discovery" hidden>
-      <p class="sources-note">Discover searches beyond your saved targets using this domain’s profile.</p>
-      <label class="discovery-toggle">
-        <input id="settings-discover" class="source-switch" type="checkbox" role="switch">
-        Enable discovery for this domain
-      </label>
-      <div id="discovery-profile"></div>
-    </section>
-    <section id="settings-storage" aria-label="Storage" hidden>
-      <dl class="settings-details">
-        <dt>Browser storage</dt>
-        <dd>Run history, kept targets, limits, and discovery preferences are stored in this browser for each domain.</dd>
-        <dt>Database</dt>
-        <dd>SQLite storage is planned. This prototype currently uses browser storage.</dd>
-      </dl>
-    </section>
-  </dialog>
 
   <template id="source-card">
     <section class="source-card">
@@ -129,6 +160,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=substack-profile"></script>
+  <script type="module" src="js/app.js?v=reading-room"></script>
+  <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

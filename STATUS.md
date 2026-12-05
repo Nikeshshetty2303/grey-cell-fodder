@@ -12,10 +12,11 @@
 - [x] On-demand refresh prototype for YouTube, arXiv, Substack, and Hacker News
 - [x] Manage sources panel with provider and target switches, session targets, and browser-saved targets
 - [x] One provider limit for saved and discovered items, with saved-target coverage where slots allow
-- [x] Opt-in AI discovery with broad Hacker News and arXiv searches and recency/topic ranking
-- [x] Domain selector and Settings for domain-specific targets, limits, discovery, and run history
+- [x] Opt-in discovery across Hacker News, arXiv, and YouTube searches and curated Substack feeds
+- [x] Monochrome reading layout with Feed, Sources, and Run history, ambient neural animation, and muted provider and state accents
+- [x] Domain selector and Sources settings for domain-specific targets, limits, and discovery
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
-- [x] Providers ship without built-in targets. Add and keep targets in Settings
+- [x] Providers ship without built-in targets. Add and keep targets in Sources
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
