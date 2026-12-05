@@ -16,16 +16,17 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-const CHEV = () => {
+function lineIcon(path, className) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("width", "18"); s.setAttribute("height", "18");
-  s.setAttribute("class", "chev"); s.setAttribute("aria-hidden", "true");
+  if (className) s.setAttribute("class", className);
+  s.setAttribute("aria-hidden", "true");
   const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", "M6 9l6 6 6-6"); p.setAttribute("fill", "none");
+  p.setAttribute("d", path); p.setAttribute("fill", "none");
   p.setAttribute("stroke", "currentColor"); p.setAttribute("stroke-width", "2");
   p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
   s.append(p); return s;
-};
+}
 
 export function groupByProvider(items) {
   const map = new Map();
@@ -52,7 +53,7 @@ export function renderFilters(container, groups, total, active, onPick) {
 
 export function updateSaveButton(button, saved) {
   button.setAttribute("aria-pressed", String(saved));
-  button.textContent = saved ? "Saved" : "Save";
+  button.title = saved ? "Remove bookmark" : "Bookmark for later";
 }
 
 function renderItem(it, options, position, showProvider = false) {
@@ -89,9 +90,9 @@ function renderItem(it, options, position, showProvider = false) {
   );
   const button = el("button", {
     class: "save-item", type: "button", "data-item-key": key,
-    "aria-label": `Save ${it.title}`, disabled: !saveReady,
+    "aria-label": `Bookmark ${it.title}`, disabled: !saveReady,
     onclick: (event) => onSave(it, position, event.currentTarget),
-  });
+  }, lineIcon("M6.5 4.5h11v15l-5.5-3.75L6.5 19.5z"));
   updateSaveButton(button, savedKeys.has(key));
   return el("div", { class: "item" + (readSet.has(key) ? " read" : "") }, link, button);
 }
@@ -134,7 +135,7 @@ export function renderBuckets(container, groups, options) {
         el("span", { class: "bucket-count", text: String(items.length) }),
         fresh ? el("span", { class: "bucket-new", text: `${fresh} new` }) : null,
         coverageNote ? el("span", { class: "bucket-new", text: coverageNote }) : null,
-        CHEV(),
+        lineIcon("M6 9l6 6 6-6", "chev"),
       ),
       el("div", { class: "bucket-body", id: bodyId }, isOpen
         ? items.map((item) => renderItem(item, options, ++position))

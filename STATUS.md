@@ -19,7 +19,7 @@
 - [x] Providers ship without built-in targets. Add and keep targets in Sources
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
-- [x] Saved items and distinct open, save, and unsave feedback persist per domain
+- [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 

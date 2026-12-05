@@ -6,7 +6,7 @@ import {
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderSavedFeed, updateSaveButton,
-} from "./render.js?v=saved-items";
+} from "./render.js?v=bookmark-icon";
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=sqlite-preferences";
 import { selectSourcePreferences, setDiscovery } from "./source-preferences.js?v=sqlite-preferences";

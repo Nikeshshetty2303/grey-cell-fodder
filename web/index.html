@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=saved-items">
+  <link rel="stylesheet" href="styles.css?v=bookmark-icon">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -102,7 +102,7 @@
         <div id="saved-list" class="bucket" hidden></div>
         <div id="saved-empty" class="empty-state" hidden>
           <h2>No saved items yet</h2>
-          <p>Use Save on an item in the <a href="#feed">feed</a> to find it here later.</p>
+          <p>Bookmark an item in the <a href="#feed">feed</a> to find it here later.</p>
         </div>
       </section>
 
@@ -182,7 +182,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=saved-items"></script>
+  <script type="module" src="js/app.js?v=bookmark-icon"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>
