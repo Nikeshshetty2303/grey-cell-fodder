@@ -18,6 +18,7 @@
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
 - [x] Providers ship without built-in targets. Add and keep targets in Sources
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
+- [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
@@ -36,7 +37,6 @@
 - **Raw payload history (recommended).** Append-only `raw_payloads` table so payload history
   survives adapter changes; `items.raw` alone keeps only the latest copy.
 - **Run reproducibility (recommended).** `runs.config_hash` and `runs.ranker_version`.
-- **GitHub repo.** Local git is initialised; `gh auth login` + `gh repo create` still to do.
 
 ## Notes
 
