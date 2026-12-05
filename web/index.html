@@ -116,9 +116,9 @@
           <section id="settings-storage" aria-label="Storage" hidden>
             <dl class="settings-details">
               <dt>Browser storage</dt>
-              <dd>Run history, kept targets, limits, and discovery preferences are stored in this browser for each domain.</dd>
+            <dd>Kept targets, limits, read marks, and Discovery preferences are stored in this browser. Runs saved before the SQLite update are also available in their original browser.</dd>
               <dt>Database</dt>
-              <dd>SQLite storage is planned. This prototype currently uses browser storage.</dd>
+            <dd>New runs are saved in SQLite on the server for each domain.</dd>
             </dl>
           </section>
       </section>
@@ -128,6 +128,7 @@
           <h1 id="history-title" tabindex="-1">Run history</h1>
           <button class="text-btn" id="history-clear" type="button" hidden>Clear history</button>
         </div>
+        <p class="status sources-note" id="history-status" role="status"></p>
         <ol class="history-list" id="history-list"></ol>
         <div class="empty-state" id="history-empty" hidden>
           <h2>No runs yet</h2>
@@ -160,7 +161,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=reading-room"></script>
+  <script type="module" src="js/app.js?v=sqlite-history"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

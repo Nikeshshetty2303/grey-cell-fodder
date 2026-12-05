@@ -17,12 +17,12 @@
 - [x] Domain selector and Sources settings for domain-specific targets, limits, and discovery
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
 - [x] Providers ship without built-in targets. Add and keep targets in Sources
+- [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
 
-1. `settings.py` + logging + SQLite engine in WAL mode; `models/domain.py` and
-   `models/tables.py`; Alembic revision 0001
+1. Persist kept targets, limits, and Discovery preferences and import existing browser data
 2. `core/http.py` (User-Agent, timeouts, retries, ETag cache) and `core/ratelimit.py`
 3. Hacker News adapter + `storage/repo.py` upserts + `scripts/fetch_once.py`, with fixture tests
 
@@ -45,4 +45,5 @@
 - The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0004 for browser source preferences.
 - `backend/config/domains.json` defines each domain's default targets and discovery profile.
+- Run history uses `backend/data/feed.sqlite3` by default. Set `GCF_DB_PATH` to override it.
 - Estimated effort for Phase 0 is ~5 focused days, but 1–2 weeks part-time is realistic.

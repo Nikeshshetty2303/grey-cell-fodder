@@ -6,6 +6,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field, PositiveInt, StringConstraints, field_validator
+from starlette.concurrency import run_in_threadpool
 
 from ..config.domains import DEFAULT_DOMAIN, DomainProfile, load_domains
 from ..model.content import ContentItem
@@ -16,6 +17,7 @@ from ..sources.substack import (
     fetch_profile_publications,
     publication_feed_url,
 )
+from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
 
 router = APIRouter()
 
@@ -117,6 +119,29 @@ def configure_sources(
     return configured
 
 
+async def _collect_feed(
+    profile: DomainProfile,
+    settings: dict[ManagedProvider, ProviderSettings] | None,
+    discover: bool,
+) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
+    configured = configure_sources(settings or {}, profile)
+    substack = (settings or {}).get("substack")
+    publications = (
+        [_custom_target("substack", custom) for custom in substack.discovery if custom.enabled]
+        if discover and substack and substack.enabled is not False
+        else []
+    )
+    try:
+        return await refresh_feed(
+            configured, profile.discovery, discover=discover, substack_publications=publications
+        )
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=502,
+            detail="Could not fetch content from a source.",
+        ) from None
+
+
 @router.post("/refresh", response_model=list[ContentItem])
 async def refresh(
     response: Response,
@@ -125,23 +150,33 @@ async def refresh(
     discover: bool | None = None,
     discover_ai: bool = False,
 ) -> list[ContentItem]:
-    configured = configure_sources(settings or {}, profile)
-    enabled = discover_ai if discover is None else discover
-    substack = (settings or {}).get("substack")
-    publications = (
-        [_custom_target("substack", custom) for custom in substack.discovery if custom.enabled]
-        if enabled and substack and substack.enabled is not False
-        else []
+    items, coverage = await _collect_feed(
+        profile, settings, discover_ai if discover is None else discover
     )
-    try:
-        items, coverage = await refresh_feed(
-            configured, profile.discovery, discover=enabled, substack_publications=publications
-        )
-    except httpx.HTTPError:
-        raise HTTPException(
-            status_code=502,
-            detail="Could not fetch content from a source.",
-        ) from None
     if coverage:
         response.headers["X-Target-Coverage"] = json.dumps(coverage, separators=(",", ":"))
     return items
+
+
+@router.post("/runs")
+async def create_run(
+    profile: Annotated[DomainProfile, Depends(domain_profile)],
+    domain: str = DEFAULT_DOMAIN,
+    settings: dict[ManagedProvider, ProviderSettings] | None = None,
+    discover: bool = False,
+) -> SavedRun | None:
+    items, coverage = await _collect_feed(profile, settings, discover)
+    if not items:
+        return None
+    return await run_in_threadpool(save_run, domain, discover, coverage, items)
+
+
+@router.get("/runs", dependencies=[Depends(domain_profile)])
+def run_history(domain: str = DEFAULT_DOMAIN) -> list[SavedRun]:
+    return list_runs(domain)
+
+
+@router.delete("/runs", status_code=204, dependencies=[Depends(domain_profile)])
+def delete_run_history(domain: str = DEFAULT_DOMAIN) -> Response:
+    clear_runs(domain)
+    return Response(status_code=204)

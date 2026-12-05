@@ -1,8 +1,8 @@
-import { fetchDomains, runRefresh } from "./api.js?v=provider-limits";
+import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, runRefresh } from "./api.js?v=sqlite-history";
 import {
-  loadRuns, saveRun, clearRuns, loadRead, markRead, getTheme, setTheme,
+  loadRuns, saveDemoRun, clearRuns, loadRead, markRead, getTheme, setTheme,
   DEFAULT_DOMAIN, loadDomain, saveDomain, loadDiscovery, saveDiscovery,
-} from "./store.js?v=provider-limits";
+} from "./store.js?v=sqlite-history";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
 } from "./render.js?v=provider-limits";
@@ -15,6 +15,7 @@ const ui = {
   meta: $("stage-meta"), status: $("status"), filters: $("filters"), viewing: $("viewing"),
   buckets: $("buckets"), feedEmpty: $("feed-empty"), historyList: $("history-list"),
   historyEmpty: $("history-empty"), historyClear: $("history-clear"),
+  historyStatus: $("history-status"),
   theme: $("theme-toggle"),
   discovery: $("discover"), domain: $("domain-select"),
   sources: $("view-sources"),
@@ -30,10 +31,12 @@ const state = {
   collapsed: new Set(),
   read: loadRead(),
   running: false,
+  historyBusy: false,
   timer: null,
 };
 
 let domains = {};
+let historyRequest = 0;
 const views = [...ui.main.querySelectorAll("[data-view]")];
 const navLinks = [...document.querySelectorAll("[data-route]")];
 const settingsSections = [...ui.sources.querySelectorAll("[aria-controls]")];
@@ -52,6 +55,8 @@ function paint() {
   const run = currentRun();
   const theme = document.documentElement.dataset.theme;
   renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
+  ui.historyClear.disabled = state.running || state.historyBusy;
+  if (state.historyBusy) ui.historyEmpty.hidden = true;
   paintEmptyState();
 
   if (!run) {
@@ -126,9 +131,10 @@ function openRun(id) {
 }
 
 async function run() {
-  if (state.running) return;
+  if (state.running || state.historyBusy) return;
   state.running = true;
   ui.run.disabled = true;
+  ui.historyClear.disabled = true;
   ui.domain.disabled = true;
   ui.runLabel.textContent = "Running";
   const hadRun = state.viewId !== null;
@@ -144,14 +150,20 @@ async function run() {
   try {
     const domain = state.domain;
     const discover = ui.discovery.checked;
-    const { items, coverage } = await runRefresh(domain, sourceSettings(domain), discover);
-    if (!Array.isArray(items) || items.length === 0) {
+    const result = await runRefresh(domain, sourceSettings(domain), discover);
+    if (!result?.items.length) {
       showStatus("No items returned. Check which providers and targets are active in Sources.", "error");
       setMainState(hadRun ? "done" : "idle");
       return;
     }
-    const { run: saved, runs } = saveRun(domain, items, coverage, discover);
-    state.runs = runs;
+    let saved = result;
+    if (demoMode) {
+      const { run, runs } = saveDemoRun(domain, result.items, result.coverage, discover);
+      saved = run;
+      state.runs = runs.length ? runs : [run];
+    } else {
+      state.runs = [saved, ...state.runs];
+    }
     state.viewId = saved.id;
     state.filter = "all";
     const fresh = saved.items.filter((i) => i.isNew).length;
@@ -165,6 +177,7 @@ async function run() {
     clearInterval(state.timer);
     state.running = false;
     ui.run.disabled = false;
+    ui.historyClear.disabled = false;
     ui.domain.disabled = !Object.keys(domains).length;
     ui.runLabel.textContent = "Run";
     paintEmptyState();
@@ -176,18 +189,41 @@ function updateDiscovery(enabled) {
   ui.settingsDiscovery.checked = enabled;
 }
 
-function changeDomain(domain) {
+async function changeDomain(domain) {
+  const request = ++historyRequest;
   state.domain = domain;
-  state.runs = loadRuns(domain);
+  state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
   state.filter = "all";
   state.collapsed.clear();
   ui.domain.value = domain;
+  state.historyBusy = !demoMode;
+  ui.run.disabled = state.historyBusy;
+  ui.historyStatus.textContent = state.historyBusy ? "Loading saved runs…" : "";
   updateDiscovery(loadDiscovery(domain));
   showStatus("");
   setMainState(state.viewId ? "done" : "idle");
   paint();
   if (activeView === ui.sources) paintSources();
+  if (demoMode) return;
+
+  const localLatest = state.viewId;
+  try {
+    const saved = await fetchRunHistory(domain);
+    if (request !== historyRequest) return;
+    state.runs = [...saved, ...state.runs].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    if (state.viewId === localLatest) state.viewId = latestId();
+    ui.historyStatus.textContent = "";
+  } catch {
+    if (request === historyRequest) ui.historyStatus.textContent = "Could not load saved runs. Reload the page to retry.";
+  } finally {
+    if (request === historyRequest) {
+      state.historyBusy = false;
+      ui.run.disabled = false;
+      setMainState(state.viewId ? "done" : "idle");
+      paint();
+    }
+  }
 }
 
 function paintDiscoveryProfile() {
@@ -274,13 +310,29 @@ for (const button of settingsSections) {
 }
 ui.run.addEventListener("click", run);
 
-ui.historyClear.addEventListener("click", () => {
+ui.historyClear.addEventListener("click", async () => {
+  if (state.running || state.historyBusy) return;
   if (!confirm("Clear run history for this domain? Read marks stay.")) return;
-  clearRuns(state.domain);
-  state.runs = []; state.viewId = null;
-  setMainState("idle");
-  showStatus("");
-  paint();
+  state.historyBusy = true;
+  ui.historyClear.disabled = true;
+  ui.domain.disabled = true;
+  ui.run.disabled = true;
+  try {
+    if (!demoMode) await deleteRunHistory(state.domain);
+    clearRuns(state.domain, demoMode);
+    state.runs = [];
+    state.viewId = null;
+    ui.historyStatus.textContent = "";
+    setMainState("idle");
+    showStatus("");
+  } catch {
+    ui.historyStatus.textContent = "Could not clear run history. Try again.";
+  } finally {
+    state.historyBusy = false;
+    ui.domain.disabled = !Object.keys(domains).length;
+    ui.run.disabled = false;
+    paint();
+  }
 });
 
 ui.theme.addEventListener("click", () => {
@@ -302,8 +354,6 @@ async function initializeDomain() {
     ui.domain.disabled = !Object.keys(domains).length;
   } catch {
     changeDomain(DEFAULT_DOMAIN);
-  } finally {
-    ui.run.disabled = false;
   }
 }
 

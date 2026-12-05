@@ -1,4 +1,4 @@
-// Persistence in localStorage: run history, read items, theme.
+// Browser storage for preferences, read marks, and legacy and demo runs.
 
 export const DEFAULT_DOMAIN = "ai-engineering";
 const READ_KEY = "gcf:read";
@@ -19,11 +19,13 @@ function domainKey(domain, setting, legacyKey) {
   return domain === DEFAULT_DOMAIN ? legacyKey : `gcf:domain:${domain}:${setting}`;
 }
 
-function runsKey(domain) { return domainKey(domain, "runs", "gcf:runs"); }
-export function loadRuns(domain) { return load(runsKey(domain), []); }
+function runsKey(domain, demo) {
+  return demo ? `gcf:demo:${domain}:runs` : domainKey(domain, "runs", "gcf:runs");
+}
+export function loadRuns(domain, demo = false) { return load(runsKey(domain, demo), []); }
 
-export function saveRun(domain, items, coverage, discover) {
-  const runs = loadRuns(domain);
+export function saveDemoRun(domain, items, coverage, discover) {
+  const runs = loadRuns(domain, true);
   const prev = runs[0] ? new Set(runs[0].items.map(itemKey)) : null;
   const stored = items.map((it) => ({
     provider: it.provider,
@@ -40,12 +42,12 @@ export function saveRun(domain, items, coverage, discover) {
   const run = { id: String(Date.now()), at: new Date().toISOString(), items: stored, coverage, discover };
   const next = [run, ...runs].slice(0, MAX_RUNS);
   // If storage is full, drop the oldest runs until the write fits.
-  while (next.length && !save(runsKey(domain), next)) next.pop();
+  while (next.length && !save(runsKey(domain, true), next)) next.pop();
   return { run, runs: next };
 }
 
-export function clearRuns(domain) {
-  try { localStorage.removeItem(runsKey(domain)); } catch { /* ignore */ }
+export function clearRuns(domain, demo = false) {
+  try { localStorage.removeItem(runsKey(domain, demo)); } catch { /* ignore */ }
 }
 
 export function loadRead() { return new Set(load(READ_KEY, [])); }

@@ -1,20 +1,31 @@
 // Talks to the FastAPI backend. Add ?demo to the URL to use sample data without a backend.
 
+export const demoMode = new URLSearchParams(location.search).has("demo");
+
 export async function fetchDomains() {
   const response = await fetch("/api/feed/domains");
   if (!response.ok) throw new Error("Could not load domains.");
   return response.json();
 }
 
+export async function fetchRunHistory(domain) {
+  const response = await fetch(`/api/feed/runs?${new URLSearchParams({ domain })}`, { cache: "no-store" });
+  if (!response.ok) throw new Error("Could not load run history from the server.");
+  return response.json();
+}
+
+export async function deleteRunHistory(domain) {
+  const response = await fetch(`/api/feed/runs?${new URLSearchParams({ domain })}`, { method: "DELETE" });
+  if (!response.ok) throw new Error("Could not clear run history on the server.");
+}
+
 export async function runRefresh(domain, settings, discover) {
-  if (new URLSearchParams(location.search).has("demo")) {
-    return { items: await demoRefresh(), coverage: {} };
-  }
+  if (demoMode) return { items: await demoRefresh(), coverage: {} };
 
   let res;
   try {
     const query = new URLSearchParams({ domain, discover });
-    res = await fetch(`/api/feed/refresh?${query}`, {
+    res = await fetch(`/api/feed/runs?${query}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(settings),
@@ -27,10 +38,7 @@ export async function runRefresh(domain, settings, discover) {
     try { detail = (await res.json()).detail; } catch { /* body wasn't JSON */ }
     throw new Error(typeof detail === "string" && detail ? detail : `The server returned ${res.status}.`);
   }
-  return {
-    items: await res.json(),
-    coverage: JSON.parse(res.headers.get("X-Target-Coverage") ?? "{}"),
-  };
+  return res.json();
 }
 
 // ---- demo data (only used with ?demo) ----
