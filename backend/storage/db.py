@@ -3,8 +3,10 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from threading import Lock
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parents[1] / "data" / "feed.sqlite3"
+_INIT_LOCK = Lock()
 
 RUN_HISTORY_SCHEMA = (
     """CREATE TABLE feed_runs (
@@ -47,6 +49,32 @@ MIGRATIONS = (
             settings TEXT NOT NULL
         )""",
     ),
+    (
+        "ALTER TABLE feed_runs ADD COLUMN ranker_version TEXT NOT NULL DEFAULT 'phase0-v1'",
+        """CREATE TABLE feed_saved_items (
+            domain TEXT NOT NULL,
+            item_id INTEGER NOT NULL REFERENCES feed_items(id),
+            version_id INTEGER NOT NULL REFERENCES feed_item_versions(id),
+            run_id TEXT NOT NULL,
+            saved_at TEXT NOT NULL,
+            PRIMARY KEY (domain, item_id)
+        )""",
+        "CREATE INDEX feed_saved_items_by_version ON feed_saved_items (version_id)",
+        """CREATE TABLE feed_feedback (
+            id TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('open', 'save', 'unsave')),
+            version_id INTEGER NOT NULL REFERENCES feed_item_versions(id),
+            run_id TEXT NOT NULL,
+            position INTEGER NOT NULL CHECK (position > 0),
+            ranker_version TEXT NOT NULL,
+            surface TEXT NOT NULL,
+            source_filter TEXT NOT NULL,
+            at TEXT NOT NULL,
+            PRIMARY KEY (domain, id)
+        )""",
+        "CREATE INDEX feed_feedback_by_version ON feed_feedback (version_id)",
+    ),
 )
 
 
@@ -57,18 +85,20 @@ def database() -> Iterator[sqlite3.Connection]:
     with closing(sqlite3.connect(path, timeout=10)) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
-        if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
-            db.execute("PRAGMA journal_mode = WAL")
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version < len(MIGRATIONS):
-            with db:
-                db.execute("BEGIN IMMEDIATE")
-                version = db.execute("PRAGMA user_version").fetchone()[0]
-                for statements in MIGRATIONS[version:]:
-                    for statement in statements:
-                        db.execute(statement)
-                    version += 1
-                    db.execute(f"PRAGMA user_version = {version}")
+        # Concurrent first requests can race for the exclusive lock that enables WAL.
+        with _INIT_LOCK:
+            if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                db.execute("PRAGMA journal_mode = WAL")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version < len(MIGRATIONS):
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    version = db.execute("PRAGMA user_version").fetchone()[0]
+                    for statements in MIGRATIONS[version:]:
+                        for statement in statements:
+                            db.execute(statement)
+                        version += 1
+                        db.execute(f"PRAGMA user_version = {version}")
         if version != len(MIGRATIONS):
             raise RuntimeError(f"Unsupported feed database version: {version}")
         yield db

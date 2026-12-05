@@ -290,13 +290,28 @@ a { color: inherit; }
 .bucket-head[aria-expanded="false"] + .bucket-body { display: none; }
 
 .item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 14px;
   padding: 16px 20px;
   border-bottom: 1px solid var(--line);
-  text-decoration: none;
 }
 .item:last-child { border-bottom: 0; }
 .item:hover { background: var(--surface-2); }
+.item-link {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px;
+  color: inherit; text-decoration: none;
+}
+.save-item {
+  min-width: 58px; min-height: 36px; padding: 4px 8px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius-sm);
+  color: var(--fg-2); font-size: .8125rem;
+}
+.save-item:hover { color: var(--fg); border-color: var(--fg-3); }
+.save-item[aria-pressed="true"] {
+  color: var(--accent-brand);
+  border-color: color-mix(in srgb, var(--accent-brand) 48%, var(--surface));
+  background: color-mix(in srgb, var(--accent-brand) 9%, var(--surface));
+}
+.save-item:disabled, .save-item[aria-busy="true"] { opacity: .65; cursor: wait; }
 .item-title { font: 500 1.45rem/1.17 var(--editorial); letter-spacing: -.018em; overflow-wrap: anywhere; }
 .item.read .item-title { color: var(--fg-3); font-weight: 500; }
 .item-meta { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: var(--fg-3); }
@@ -341,7 +356,7 @@ a { color: inherit; }
   .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 15px clamp(16px, 5vw, 32px); }
   .wordmark { width: fit-content; padding: 0; }
   .workspace-nav {
-    position: fixed; inset: auto 0 0; z-index: 2; grid-template-columns: repeat(3, 1fr);
+    position: fixed; inset: auto 0 0; z-index: 2; grid-template-columns: repeat(4, minmax(0, 1fr));
     margin: 0; padding: 5px 12px calc(5px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line); background: var(--surface);
   }
@@ -354,7 +369,11 @@ a { color: inherit; }
   .bucket-head, .item { padding-inline: 14px; gap: 9px; }
   .bucket-head { flex-wrap: wrap; }
   .bucket-new { font-size: .72rem; }
+  .item-link { gap: 9px; }
   .thumb { width: 76px; }
+}
+@media (max-width: 380px) {
+  .thumb { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }

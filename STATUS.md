@@ -1,7 +1,7 @@
 # Status
 
 **Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 5 Dec 2026
+**Last updated:** 6 Dec 2026
 
 ## Done
 
@@ -19,12 +19,13 @@
 - [x] Providers ship without built-in targets. Add and keep targets in Sources
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
+- [x] Saved items and distinct open, save, and unsave feedback persist per domain
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
 
-1. Add saved items and record item opens separately from explicit saves
+1. Capture provider engagement signals and compare ranking variants against saved runs and feedback
 2. `core/http.py` (User-Agent, timeouts, retries, ETag cache) and `core/ratelimit.py`
 3. Hacker News adapter + `storage/repo.py` upserts + `scripts/fetch_once.py`, with fixture tests
 
@@ -46,5 +47,6 @@
 - The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
 - `backend/config/domains.json` defines each domain's default targets and discovery profile.
-- Run history and source settings use `backend/data/feed.sqlite3`. Set `GCF_DB_PATH` to override it.
+- Run history, source settings, saved items, and feedback use `backend/data/feed.sqlite3`.
+  Set `GCF_DB_PATH` to override it.
 - Estimated effort for Phase 0 is ~5 focused days, but 1–2 weeks part-time is realistic.

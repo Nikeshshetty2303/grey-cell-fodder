@@ -50,7 +50,13 @@ export function renderFilters(container, groups, total, active, onPick) {
   for (const [provider, items] of groups) container.append(chip(provider, providerName(provider), items.length));
 }
 
-function renderItem(it, readSet, onOpen, showProvider = false) {
+export function updateSaveButton(button, saved) {
+  button.setAttribute("aria-pressed", String(saved));
+  button.textContent = saved ? "Saved" : "Save";
+}
+
+function renderItem(it, options, position, showProvider = false) {
+  const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
   const snippet = plainText(it.snippet);
   const meta = el("div", { class: "item-meta" },
@@ -60,10 +66,19 @@ function renderItem(it, readSet, onOpen, showProvider = false) {
     showProvider ? el("span", { class: "tag", text: providerName(it.provider) }) : null,
     it.discovery_topic ? el("span", { class: "tag", text: `Discovered · ${it.discovery_topic}` }) : null,
   );
-  return el("a", {
-    class: "item" + (readSet.has(key) ? " read" : ""),
+  const open = (event) => {
+    if (event.currentTarget.getAttribute("href") === "#") {
+      event.preventDefault();
+      return;
+    }
+    event.currentTarget.closest(".item").classList.add("read");
+    onOpen(it, position);
+  };
+  const link = el("a", {
+    class: "item-link",
     href: safeUrl(it.url), target: "_blank", rel: "noopener noreferrer",
-    onclick: () => onOpen(key),
+    onclick: open,
+    onauxclick: (event) => { if (event.button === 1) open(event); },
   },
     el("div", {},
       el("div", { class: "item-title", text: it.title }),
@@ -72,22 +87,36 @@ function renderItem(it, readSet, onOpen, showProvider = false) {
     ),
     it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
   );
+  const button = el("button", {
+    class: "save-item", type: "button", "data-item-key": key,
+    "aria-label": `Save ${it.title}`, disabled: !saveReady,
+    onclick: (event) => onSave(it, position, event.currentTarget),
+  });
+  updateSaveButton(button, savedKeys.has(key));
+  return el("div", { class: "item" + (readSet.has(key) ? " read" : "") }, link, button);
 }
 
-export function renderRankedFeed(container, items, { readSet, onOpen, coverage }) {
+export function renderRankedFeed(container, items, options) {
+  const { coverage } = options;
   const notices = Object.entries(Array.isArray(coverage) ? {} : coverage).map(([provider, counts]) =>
     el("p", { class: "sources-note" }, `${providerName(provider)} · ${coverageLabel(counts)}`));
   container.replaceChildren(...notices, el("article", { class: "bucket", "aria-label": "Ranked feed" },
-    items.map((item) => renderItem(item, readSet, onOpen, true))));
+    items.map((item, index) => renderItem(item, options, index + 1, true))));
+}
+
+export function renderSavedFeed(container, items, options) {
+  container.replaceChildren(...items.map((item, index) => renderItem(item, options, index + 1, true)));
 }
 
 function coverageLabel([represented, total]) {
   return `${represented} of ${total} targets with results represented`;
 }
 
-export function renderBuckets(container, groups, { active, collapsed, readSet, onToggle, onOpen, coverage }) {
+export function renderBuckets(container, groups, options) {
+  const { active, collapsed, onToggle, coverage } = options;
   container.replaceChildren();
   const visible = active === "all" ? groups : groups.filter(([p]) => p === active);
+  let position = 0;
   for (const [provider, items] of visible) {
     const isOpen = !collapsed.has(provider);
     const fresh = items.filter((i) => i.isNew).length;
@@ -107,7 +136,9 @@ export function renderBuckets(container, groups, { active, collapsed, readSet, o
         coverageNote ? el("span", { class: "bucket-new", text: coverageNote }) : null,
         CHEV(),
       ),
-      el("div", { class: "bucket-body", id: bodyId }, items.map((it) => renderItem(it, readSet, onOpen))),
+      el("div", { class: "bucket-body", id: bodyId }, isOpen
+        ? items.map((item) => renderItem(item, options, ++position))
+        : []),
     ));
   }
 }

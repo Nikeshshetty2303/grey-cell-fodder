@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=reading-room-accents">
+  <link rel="stylesheet" href="styles.css?v=saved-items">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -33,6 +33,10 @@
         <a href="#feed" data-route="feed" aria-current="page">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h11"/></svg>
           <span>Feed</span>
+        </a>
+        <a href="#saved" data-route="saved">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg>
+          <span>Saved</span>
         </a>
         <a href="#sources" data-route="sources">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M7 7h1m-1 10h1"/></svg>
@@ -62,6 +66,7 @@
         <span id="preferences-message" role="status"></span>
         <button id="preferences-retry" class="text-btn" type="button" hidden>Retry save</button>
       </div>
+      <p id="feedback-status" class="status sources-note" role="status"></p>
 
       <section id="view-feed" data-view="feed" aria-labelledby="feed-title">
         <div class="page-head">
@@ -87,6 +92,17 @@
         <div id="feed-empty" class="empty-state" hidden>
           <h2>No results yet</h2>
           <p>Set up your <a href="#sources">sources</a> or enable Discover, then run the feed.</p>
+        </div>
+      </section>
+
+      <section id="view-saved" data-view="saved" aria-labelledby="saved-title" hidden>
+        <div class="page-head">
+          <h1 id="saved-title" tabindex="-1">Saved</h1>
+        </div>
+        <div id="saved-list" class="bucket" hidden></div>
+        <div id="saved-empty" class="empty-state" hidden>
+          <h2>No saved items yet</h2>
+          <p>Use Save on an item in the <a href="#feed">feed</a> to find it here later.</p>
         </div>
       </section>
 
@@ -123,7 +139,7 @@
               <dt>Browser storage</dt>
               <dd>Read marks, theme, and older browser-only runs are available in this browser. Session targets last until you reload.</dd>
               <dt>Database</dt>
-              <dd>Run history, kept targets, provider switches, limits, and Discovery settings are saved in SQLite for each domain.</dd>
+              <dd>Run history, saved items, feedback, and source settings are stored in SQLite for each domain.</dd>
             </dl>
           </section>
       </section>
@@ -166,7 +182,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=sqlite-preferences"></script>
+  <script type="module" src="js/app.js?v=saved-items"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

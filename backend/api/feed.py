@@ -24,6 +24,7 @@ from ..sources.substack import (
     fetch_profile_publications,
     publication_feed_url,
 )
+from ..storage.feedback import Feedback, list_saved_items, record_feedback
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
 from ..storage.source_preferences import read_preferences, write_preferences
 
@@ -239,3 +240,16 @@ def run_history(domain: str = DEFAULT_DOMAIN) -> list[SavedRun]:
 def delete_run_history(domain: str = DEFAULT_DOMAIN) -> Response:
     clear_runs(domain)
     return Response(status_code=204)
+
+
+@router.get("/saved", dependencies=[Depends(domain_profile)])
+def saved_items(domain: str = DEFAULT_DOMAIN) -> list[ContentItem]:
+    return list_saved_items(domain)
+
+
+@router.post("/feedback", dependencies=[Depends(domain_profile)])
+def item_feedback(event: Feedback, domain: str = DEFAULT_DOMAIN) -> ContentItem | None:
+    try:
+        return record_feedback(domain, event)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from None

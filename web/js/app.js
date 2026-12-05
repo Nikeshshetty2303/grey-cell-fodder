@@ -1,14 +1,16 @@
 import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, runRefresh } from "./api.js?v=sqlite-history";
 import {
-  loadRuns, saveDemoRun, clearRuns, loadRead, markRead, getTheme, setTheme,
+  loadRuns, saveDemoRun, clearRuns, loadRead, markRead, itemKey, getTheme, setTheme,
   DEFAULT_DOMAIN, loadDomain, saveDomain,
 } from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-} from "./render.js?v=provider-limits";
+  renderSavedFeed, updateSaveButton,
+} from "./render.js?v=saved-items";
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=sqlite-preferences";
 import { selectSourcePreferences, setDiscovery } from "./source-preferences.js?v=sqlite-preferences";
+import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -17,6 +19,8 @@ const ui = {
   buckets: $("buckets"), feedEmpty: $("feed-empty"), historyList: $("history-list"),
   historyEmpty: $("history-empty"), historyClear: $("history-clear"),
   historyStatus: $("history-status"),
+  feedbackStatus: $("feedback-status"),
+  savedView: $("view-saved"), savedList: $("saved-list"), savedEmpty: $("saved-empty"),
   theme: $("theme-toggle"),
   discovery: $("discover"), domain: $("domain-select"),
   sources: $("view-sources"),
@@ -43,6 +47,7 @@ const views = [...ui.main.querySelectorAll("[data-view]")];
 const navLinks = [...document.querySelectorAll("[data-route]")];
 const settingsSections = [...ui.sources.querySelectorAll("[aria-controls]")];
 let activeView = views[0];
+const pendingSaves = new Set();
 const currentRun = () => state.runs.find((r) => r.id === state.viewId) ?? null;
 const latestId = () => state.runs[0]?.id ?? null;
 
@@ -57,6 +62,7 @@ function paint() {
   const run = currentRun();
   const theme = document.documentElement.dataset.theme;
   renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
+  paintSaved();
   ui.historyClear.disabled = state.running || state.historyBusy;
   if (state.historyBusy) ui.historyEmpty.hidden = true;
   paintEmptyState();
@@ -82,19 +88,20 @@ function paint() {
     ui.filters.querySelector('[aria-pressed="true"]').focus();
   });
   const feedOptions = {
+    ...itemOptions("feed", run.id),
     coverage: run.coverage ?? {},
-    active: state.filter, collapsed: state.collapsed, readSet: state.read,
+    active: state.filter, collapsed: state.collapsed,
     onToggle: (p) => {
       state.collapsed.has(p) ? state.collapsed.delete(p) : state.collapsed.add(p);
       paint();
       document.getElementById(`bucket-${p}`).previousElementSibling.focus();
     },
-    onOpen: (key) => { markRead(state.read, key); },
   };
   if ((run.discover ?? run.discoverAI) && state.filter === "all") {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
   }
   else renderBuckets(ui.buckets, groups, feedOptions);
+  syncSaveButtons();
 
   const past = run.id !== latestId();
   ui.viewing.hidden = !past;
@@ -106,6 +113,85 @@ function paint() {
     back.className = "text-btn"; back.type = "button"; back.textContent = "Back to latest";
     back.addEventListener("click", () => openRun(latestId()));
     ui.viewing.append(msg, back);
+  }
+}
+
+function paintSaved() {
+  const items = savedItems(state.domain);
+  ui.savedEmpty.hidden = !items || items.length > 0;
+  ui.savedList.hidden = !items?.length;
+  renderSavedFeed(ui.savedList, items ?? [], itemOptions("saved"));
+}
+
+function syncSaveButtons() {
+  const items = savedItems(state.domain);
+  const keys = new Set((items ?? []).map(itemKey));
+  for (const button of ui.main.querySelectorAll(".save-item")) {
+    const key = button.dataset.itemKey;
+    updateSaveButton(button, keys.has(key));
+    button.disabled = !items;
+    button.setAttribute("aria-busy", String(pendingSaves.has(`${state.domain}:${key}`)));
+  }
+}
+
+function itemOptions(surface, runId = null) {
+  const domain = state.domain;
+  const items = savedItems(domain);
+  const context = { surface, run_id: runId, source_filter: surface === "feed" ? state.filter : "all" };
+  return {
+    readSet: state.read,
+    savedKeys: new Set((items ?? []).map(itemKey)),
+    saveReady: Boolean(items),
+    onOpen(item, position) {
+      markRead(state.read, itemKey(item));
+      sendFeedback(domain, "open", item, { ...context, position }).catch(() => {
+        if (state.domain === domain) ui.feedbackStatus.textContent = "Could not record this open.";
+      });
+    },
+    onSave(item, position, button) {
+      toggleSavedItem(domain, item, { ...context, position }, button);
+    },
+  };
+}
+
+async function toggleSavedItem(domain, item, context, button) {
+  const key = itemKey(item);
+  const pendingKey = `${domain}:${key}`;
+  if (pendingSaves.has(pendingKey)) return;
+  const action = savedItems(domain).some((entry) => itemKey(entry) === key) ? "unsave" : "save";
+  pendingSaves.add(pendingKey);
+  button.setAttribute("aria-busy", "true");
+  ui.feedbackStatus.textContent = "";
+  try {
+    await sendFeedback(domain, action, item, context);
+    if (state.domain !== domain) return;
+    const restoreFocus = activeView === ui.savedView && document.activeElement === button;
+    paintSaved();
+    if (restoreFocus) {
+      const buttons = ui.savedList.querySelectorAll(".save-item:not(:disabled)");
+      (buttons[Math.min(context.position - 1, buttons.length - 1)] ?? $("saved-title")).focus();
+    }
+  } catch {
+    if (state.domain === domain) ui.feedbackStatus.textContent = "Could not update Saved. Try again.";
+  } finally {
+    pendingSaves.delete(pendingKey);
+    button.removeAttribute("aria-busy");
+    syncSaveButtons();
+  }
+}
+
+async function loadLibrary(domain) {
+  try {
+    await loadSavedItems(domain);
+    if (state.domain === domain) {
+      if (ui.feedbackStatus.textContent.startsWith("Could not load Saved")) {
+        ui.feedbackStatus.textContent = "";
+      }
+      paintSaved();
+      syncSaveButtons();
+    }
+  } catch {
+    if (state.domain === domain) ui.feedbackStatus.textContent = "Could not load Saved. Reopen Saved to retry.";
   }
 }
 
@@ -208,6 +294,8 @@ async function changeDomain(domain) {
   ui.discovery.disabled = ui.settingsDiscovery.disabled = true;
   updateRunControl();
   ui.historyStatus.textContent = state.historyBusy ? "Loading saved runs…" : "";
+  ui.feedbackStatus.textContent = "";
+  loadLibrary(domain);
   updateDiscovery(false);
   selectSourcePreferences(domain).then((setup) => {
     if (request !== historyRequest) return;
@@ -292,6 +380,7 @@ function navigate(focusHeading = false) {
     else link.removeAttribute("aria-current");
   }
   if (activeView === ui.sources) paintSources();
+  if (activeView === ui.savedView && !savedItems(state.domain)) loadLibrary(state.domain);
   if (focusHeading) {
     window.scrollTo(0, 0);
     activeView.querySelector("h1").focus({ preventScroll: true });
@@ -329,7 +418,7 @@ ui.run.addEventListener("click", run);
 
 ui.historyClear.addEventListener("click", async () => {
   if (state.running || state.historyBusy) return;
-  if (!confirm("Clear run history for this domain? Read marks stay.")) return;
+  if (!confirm("Clear run history for this domain? Saved items and read marks stay.")) return;
   state.historyBusy = true;
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;

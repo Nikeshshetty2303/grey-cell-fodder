@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -6,6 +7,8 @@ from pydantic import AwareDatetime, BaseModel, Field
 
 from ..model.content import ContentItem
 from .db import database
+
+RANKER_VERSION = "phase0-v1"
 
 
 class RunItem(ContentItem):
@@ -18,6 +21,27 @@ class SavedRun(BaseModel):
     discover: bool
     coverage: dict[str, tuple[int, int]]
     items: list[RunItem] = Field(default_factory=list)
+
+
+def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, int]:
+    key = (item.provider, item.external_id)
+    db.execute(
+        "INSERT INTO feed_items (provider, external_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        key,
+    )
+    item_id = db.execute(
+        "SELECT id FROM feed_items WHERE provider = ? AND external_id = ?", key
+    ).fetchone()[0]
+    # Keep the original display fields when an item changes between runs.
+    version = (item_id, item.model_dump_json())
+    db.execute(
+        "INSERT INTO feed_item_versions (item_id, content) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        version,
+    )
+    version_id = db.execute(
+        "SELECT id FROM feed_item_versions WHERE item_id = ? AND content = ?", version
+    ).fetchone()[0]
+    return item_id, version_id
 
 
 def save_run(
@@ -44,30 +68,14 @@ def save_run(
         }
         run = SavedRun(id=str(uuid4()), at=datetime.now(UTC), discover=discover, coverage=coverage)
         sequence = db.execute(
-            "INSERT INTO feed_runs (id, domain, at, discover, coverage) VALUES (?, ?, ?, ?, ?)",
-            (run.id, domain, run.at.isoformat(), discover, json.dumps(coverage)),
+            """INSERT INTO feed_runs (id, domain, at, discover, coverage, ranker_version)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (run.id, domain, run.at.isoformat(), discover, json.dumps(coverage), RANKER_VERSION),
         ).lastrowid
         for position, item in enumerate(items):
             key = (item.provider, item.external_id)
             is_new = previous is not None and key not in previous_items
-            # Reuse unchanged content, while older runs keep the version they showed.
-            db.execute(
-                """INSERT INTO feed_items (provider, external_id) VALUES (?, ?)
-                   ON CONFLICT DO NOTHING""",
-                key,
-            )
-            item_id = db.execute(
-                "SELECT id FROM feed_items WHERE provider = ? AND external_id = ?", key
-            ).fetchone()[0]
-            version = (item_id, item.model_dump_json())
-            db.execute(
-                """INSERT INTO feed_item_versions (item_id, content) VALUES (?, ?)
-                   ON CONFLICT DO NOTHING""",
-                version,
-            )
-            version_id = db.execute(
-                "SELECT id FROM feed_item_versions WHERE item_id = ? AND content = ?", version
-            ).fetchone()[0]
+            _, version_id = store_item_version(db, item)
             db.execute(
                 """INSERT INTO feed_run_items (run_sequence, position, version_id, is_new)
                    VALUES (?, ?, ?, ?)""",
@@ -110,7 +118,9 @@ def clear_runs(domain: str) -> None:
         db.execute("DELETE FROM feed_runs WHERE domain = ?", (domain,))
         db.execute(
             """DELETE FROM feed_item_versions AS v
-               WHERE NOT EXISTS (SELECT 1 FROM feed_run_items WHERE version_id = v.id)"""
+               WHERE NOT EXISTS (SELECT 1 FROM feed_run_items WHERE version_id = v.id)
+                 AND NOT EXISTS (SELECT 1 FROM feed_saved_items WHERE version_id = v.id)
+                 AND NOT EXISTS (SELECT 1 FROM feed_feedback WHERE version_id = v.id)"""
         )
         db.execute(
             """DELETE FROM feed_items AS i
