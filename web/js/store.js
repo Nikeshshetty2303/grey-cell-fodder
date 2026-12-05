@@ -60,15 +60,15 @@ export function getTheme() { try { return localStorage.getItem("gcf:theme") || "
 export function setTheme(t) { try { localStorage.setItem("gcf:theme", t); } catch { /* ignore */ } }
 export function loadDomain() { return load("gcf:domain", DEFAULT_DOMAIN); }
 export function saveDomain(domain) { save("gcf:domain", domain); }
-export function loadDiscovery(domain) {
-  return load(domainKey(domain, "discover", "gcf:discover-ai"), false);
+export function loadLegacySourceSetup(domain) {
+  return {
+    providers: load(domainKey(domain, "sources", "gcf:sources"), {}),
+    discover: load(domainKey(domain, "discover", "gcf:discover-ai"), null),
+  };
 }
-export function saveDiscovery(domain, enabled) {
-  save(domainKey(domain, "discover", "gcf:discover-ai"), enabled);
+export function loadDemoSourceSetup(domain) {
+  return load(`gcf:demo:${domain}:sources`, { providers: {}, discover: false });
 }
-export function loadSourcePreferences(domain) {
-  return load(domainKey(domain, "sources", "gcf:sources"), {});
-}
-export function saveSourcePreferences(domain, preferences) {
-  return save(domainKey(domain, "sources", "gcf:sources"), preferences);
+export function saveDemoSourceSetup(domain, setup) {
+  return save(`gcf:demo:${domain}:sources`, setup);
 }

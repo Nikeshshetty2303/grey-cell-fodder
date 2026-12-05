@@ -1,5 +1,5 @@
 import { providerName } from "./format.js";
-import { loadSourcePreferences, saveSourcePreferences } from "./store.js?v=provider-limits";
+import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=sqlite-preferences";
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
@@ -42,8 +42,6 @@ export function sourceSettings(domain) {
   );
 }
 
-const preferencesByDomain = new Map();
-
 const substackSlug = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 function parseSubstackTarget(value) {
@@ -75,17 +73,9 @@ function parseSubstackTarget(value) {
   return { host: url.hostname, name: hosted ? labels[0] : url.hostname.slice(0, 80) };
 }
 
-function preferencesFor(domain) {
-  if (!preferencesByDomain.has(domain)) preferencesByDomain.set(domain, loadSourcePreferences(domain));
-  return preferencesByDomain.get(domain);
-}
-
 function persist(domain, status) {
-  if (saveSourcePreferences(domain, preferencesFor(domain))) {
-    status.textContent = "";
-  } else {
-    status.textContent = "Browser storage is unavailable. Changes will last until you reload.";
-  }
+  status.textContent = "";
+  savePreferences(domain);
 }
 
 function node(tag, className, text) {
@@ -384,6 +374,7 @@ export async function showSources(domain, queries = {}, discoveryOnly = false) {
   cards.replaceChildren();
   status.textContent = "Loading sources…";
   try {
+    await loadPreferences(domain);
     if (!catalogs.has(domain)) {
       const response = await fetch(`/api/feed/sources?${new URLSearchParams({ domain })}`);
       if (!response.ok) throw new Error("Sources unavailable");
@@ -403,6 +394,6 @@ export async function showSources(domain, queries = {}, discoveryOnly = false) {
     )));
     status.textContent = "";
   } catch {
-    if (displayedDomain === domain) status.textContent = "Could not load sources. Reopen Settings to retry.";
+    if (displayedDomain === domain) status.textContent = "Could not load sources. Reopen Sources to retry.";
   }
 }

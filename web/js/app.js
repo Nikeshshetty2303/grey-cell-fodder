@@ -1,13 +1,14 @@
 import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, runRefresh } from "./api.js?v=sqlite-history";
 import {
   loadRuns, saveDemoRun, clearRuns, loadRead, markRead, getTheme, setTheme,
-  DEFAULT_DOMAIN, loadDomain, saveDomain, loadDiscovery, saveDiscovery,
-} from "./store.js?v=sqlite-history";
+  DEFAULT_DOMAIN, loadDomain, saveDomain,
+} from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
 } from "./render.js?v=provider-limits";
 import { providerName, runTime, plural } from "./format.js";
-import { showSources, sourceSettings } from "./sources.js?v=discovery-providers";
+import { showSources, sourceSettings } from "./sources.js?v=sqlite-preferences";
+import { selectSourcePreferences, setDiscovery } from "./source-preferences.js?v=sqlite-preferences";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -32,6 +33,7 @@ const state = {
   read: loadRead(),
   running: false,
   historyBusy: false,
+  preferencesReady: false,
   timer: null,
 };
 
@@ -131,7 +133,7 @@ function openRun(id) {
 }
 
 async function run() {
-  if (state.running || state.historyBusy) return;
+  if (ui.run.disabled) return;
   state.running = true;
   ui.run.disabled = true;
   ui.historyClear.disabled = true;
@@ -176,7 +178,7 @@ async function run() {
   } finally {
     clearInterval(state.timer);
     state.running = false;
-    ui.run.disabled = false;
+    updateRunControl();
     ui.historyClear.disabled = false;
     ui.domain.disabled = !Object.keys(domains).length;
     ui.runLabel.textContent = "Run";
@@ -189,6 +191,10 @@ function updateDiscovery(enabled) {
   ui.settingsDiscovery.checked = enabled;
 }
 
+function updateRunControl() {
+  ui.run.disabled = state.running || state.historyBusy || !state.preferencesReady;
+}
+
 async function changeDomain(domain) {
   const request = ++historyRequest;
   state.domain = domain;
@@ -198,9 +204,20 @@ async function changeDomain(domain) {
   state.collapsed.clear();
   ui.domain.value = domain;
   state.historyBusy = !demoMode;
-  ui.run.disabled = state.historyBusy;
+  state.preferencesReady = false;
+  ui.discovery.disabled = ui.settingsDiscovery.disabled = true;
+  updateRunControl();
   ui.historyStatus.textContent = state.historyBusy ? "Loading saved runs…" : "";
-  updateDiscovery(loadDiscovery(domain));
+  updateDiscovery(false);
+  selectSourcePreferences(domain).then((setup) => {
+    if (request !== historyRequest) return;
+    updateDiscovery(setup.discover);
+    state.preferencesReady = true;
+    ui.discovery.disabled = ui.settingsDiscovery.disabled = false;
+    updateRunControl();
+  }).catch(() => {
+    // The shared preferences status explains the failure.
+  });
   showStatus("");
   setMainState(state.viewId ? "done" : "idle");
   paint();
@@ -219,7 +236,7 @@ async function changeDomain(domain) {
   } finally {
     if (request === historyRequest) {
       state.historyBusy = false;
-      ui.run.disabled = false;
+      updateRunControl();
       setMainState(state.viewId ? "done" : "idle");
       paint();
     }
@@ -285,7 +302,7 @@ function navigate(focusHeading = false) {
 for (const toggle of [ui.discovery, ui.settingsDiscovery]) {
   toggle.addEventListener("change", () => {
     updateDiscovery(toggle.checked);
-    saveDiscovery(state.domain, toggle.checked);
+    setDiscovery(state.domain, toggle.checked);
   });
 }
 ui.domain.addEventListener("change", () => {
@@ -330,7 +347,7 @@ ui.historyClear.addEventListener("click", async () => {
   } finally {
     state.historyBusy = false;
     ui.domain.disabled = !Object.keys(domains).length;
-    ui.run.disabled = false;
+    updateRunControl();
     paint();
   }
 });

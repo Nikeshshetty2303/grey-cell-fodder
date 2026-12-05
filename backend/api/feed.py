@@ -5,7 +5,14 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field, PositiveInt, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    StringConstraints,
+    field_validator,
+)
 from starlette.concurrency import run_in_threadpool
 
 from ..config.domains import DEFAULT_DOMAIN, DomainProfile, load_domains
@@ -18,6 +25,7 @@ from ..sources.substack import (
     publication_feed_url,
 )
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
+from ..storage.source_preferences import read_preferences, write_preferences
 
 router = APIRouter()
 
@@ -50,6 +58,15 @@ class ProviderSettings(BaseModel):
         if len({target.id for target in targets}) != len(targets):
             raise ValueError("Duplicate custom target ID")
         return targets
+
+
+class SourcePreferences(BaseModel):
+    providers: dict[ManagedProvider, ProviderSettings] = Field(default_factory=dict)
+    discover: bool = False
+
+
+class SavedSourcePreferences(SourcePreferences):
+    revision: NonNegativeInt
 
 
 @router.get("/domains", response_model=dict[str, DomainProfile])
@@ -117,6 +134,48 @@ def configure_sources(
             default.enabled = preferences.defaults.get(default.id, default.enabled)
         source.targets.extend(_custom_target(provider, custom) for custom in preferences.custom)
     return configured
+
+
+def _saved_preferences(domain: str) -> SavedSourcePreferences:
+    revision, settings = read_preferences(domain)
+    preferences = SourcePreferences.model_validate_json(settings)
+    return SavedSourcePreferences(**preferences.model_dump(), revision=revision)
+
+
+def _validate_preferences(preferences: SourcePreferences) -> None:
+    for provider, settings in preferences.providers.items():
+        if settings.discovery and provider != "substack":
+            raise HTTPException(422, "Discovery publications are available for Substack only.")
+        for target in (*settings.custom, *settings.discovery):
+            _custom_target(provider, target)
+
+
+@router.get("/preferences", dependencies=[Depends(domain_profile)])
+def source_preferences(domain: str = DEFAULT_DOMAIN) -> SavedSourcePreferences:
+    return _saved_preferences(domain)
+
+
+@router.post("/preferences/import", dependencies=[Depends(domain_profile)])
+def import_source_preferences(
+    preferences: SourcePreferences, domain: str = DEFAULT_DOMAIN
+) -> SavedSourcePreferences:
+    if not _saved_preferences(domain).revision:
+        _validate_preferences(preferences)
+        write_preferences(domain, preferences.model_dump_json(), 0)
+    return _saved_preferences(domain)
+
+
+@router.put("/preferences", dependencies=[Depends(domain_profile)])
+def update_source_preferences(
+    preferences: SavedSourcePreferences, domain: str = DEFAULT_DOMAIN
+) -> SavedSourcePreferences:
+    _validate_preferences(preferences)
+    revision = write_preferences(
+        domain, preferences.model_dump_json(exclude={"revision"}), preferences.revision
+    )
+    if revision is None:
+        raise HTTPException(409, "Source settings changed in another tab or browser.")
+    return preferences.model_copy(update={"revision": revision})
 
 
 async def _collect_feed(

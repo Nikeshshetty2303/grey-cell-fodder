@@ -58,6 +58,11 @@
         </button>
       </header>
 
+      <div id="preferences-status" class="viewing" hidden>
+        <span id="preferences-message" role="status"></span>
+        <button id="preferences-retry" class="text-btn" type="button" hidden>Retry save</button>
+      </div>
+
       <section id="view-feed" data-view="feed" aria-labelledby="feed-title">
         <div class="page-head">
           <div>
@@ -66,7 +71,7 @@
           </div>
           <div class="feed-actions">
             <label class="discovery-toggle">
-              <input id="discover" class="source-switch" type="checkbox" role="switch">
+              <input id="discover" class="source-switch" type="checkbox" role="switch" disabled>
               Discover
             </label>
             <button class="run" id="run" type="button" disabled>
@@ -105,7 +110,7 @@
           <section id="settings-discovery" aria-label="Discovery" hidden>
             <p class="sources-note">Discover searches beyond your saved targets using this domain’s profile.</p>
             <label class="discovery-toggle">
-              <input id="settings-discover" class="source-switch" type="checkbox" role="switch">
+              <input id="settings-discover" class="source-switch" type="checkbox" role="switch" disabled>
               Enable discovery for this domain
             </label>
             <div id="discovery-profile"></div>
@@ -116,9 +121,9 @@
           <section id="settings-storage" aria-label="Storage" hidden>
             <dl class="settings-details">
               <dt>Browser storage</dt>
-            <dd>Kept targets, limits, read marks, and Discovery preferences are stored in this browser. Runs saved before the SQLite update are also available in their original browser.</dd>
+              <dd>Read marks, theme, and older browser-only runs are available in this browser. Session targets last until you reload.</dd>
               <dt>Database</dt>
-            <dd>New runs are saved in SQLite on the server for each domain.</dd>
+              <dd>Run history, kept targets, provider switches, limits, and Discovery settings are saved in SQLite for each domain.</dd>
             </dl>
           </section>
       </section>
@@ -161,7 +166,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=sqlite-history"></script>
+  <script type="module" src="js/app.js?v=sqlite-preferences"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

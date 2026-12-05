@@ -1,0 +1,96 @@
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.main import app
+from backend.storage.db import RUN_HISTORY_SCHEMA
+
+PREFERENCES = "/api/feed/preferences"
+
+
+class SourcePreferencesTest(TestCase):
+    def test_import_and_update_reopen_without_overwriting_or_losing_run_history(self) -> None:
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "feed.sqlite3"
+            with (
+                closing(sqlite3.connect(path)) as db,
+                db,
+            ):
+                for statement in RUN_HISTORY_SCHEMA:
+                    db.execute(statement)
+                db.execute(
+                    """INSERT INTO feed_runs (id, domain, at, discover, coverage)
+                       VALUES ('older-run', 'ai-engineering', '2026-12-05T12:00:00Z', 0, '{}')"""
+                )
+                db.execute("PRAGMA user_version = 1")
+
+            with patch.dict("os.environ", {"GCF_DB_PATH": str(path)}):
+                with TestClient(app) as client:
+                    self.assertEqual(client.get(PREFERENCES).json()["revision"], 0)
+                    imported = client.post(
+                        f"{PREFERENCES}/import",
+                        json={
+                            "discover": True,
+                            "providers": {
+                                "youtube": {"enabled": False, "display_limit": 8},
+                                "substack": {
+                                    "discovery": [
+                                        {
+                                            "id": "18b8ee59-8d5a-4666-929e-58d635c0dd5f",
+                                            "name": "Newsletter",
+                                            "target": "https://example.substack.com/feed",
+                                        }
+                                    ]
+                                },
+                            },
+                        },
+                    )
+                    self.assertEqual(imported.status_code, 200, imported.text)
+                    initial = imported.json()
+                    self.assertEqual(initial["revision"], 1)
+                    self.assertEqual(client.get("/api/feed/runs").json()[0]["id"], "older-run")
+                    repeated = client.post(f"{PREFERENCES}/import", json={"discover": False})
+                    self.assertEqual(repeated.json(), initial)
+
+                    updated = client.put(PREFERENCES, json={**initial, "discover": False})
+                    self.assertEqual(updated.status_code, 200, updated.text)
+                    self.assertEqual(updated.json()["revision"], 2)
+                    self.assertEqual(client.put(PREFERENCES, json=initial).status_code, 409)
+                    self.assertEqual(client.get(f"{PREFERENCES}?domain=unknown").status_code, 404)
+
+                with TestClient(app) as reopened:
+                    self.assertEqual(reopened.get(PREFERENCES).json(), updated.json())
+                    self.assertEqual(
+                        reopened.post(f"{PREFERENCES}/import", json=initial).json(), updated.json()
+                    )
+
+    def test_rejects_invalid_saved_targets_without_setting_a_revision(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            result = client.put(
+                PREFERENCES,
+                json={
+                    "revision": 0,
+                    "providers": {
+                        "youtube": {
+                            "custom": [
+                                {
+                                    "id": "18b8ee59-8d5a-4666-929e-58d635c0dd5f",
+                                    "name": "Invalid channel",
+                                    "target": "not-a-handle",
+                                }
+                            ]
+                        }
+                    },
+                },
+            )
+            self.assertEqual(result.status_code, 422)
+            self.assertEqual(client.get(PREFERENCES).json()["revision"], 0)
