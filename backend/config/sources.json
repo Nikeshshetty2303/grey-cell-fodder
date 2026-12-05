@@ -1,0 +1,22 @@
+{
+  "youtube": {
+    "name": "youtube",
+    "default_content_type": "video",
+    "display_limit": 10
+  },
+  "arxiv": {
+    "name": "arxiv",
+    "default_content_type": "paper",
+    "display_limit": 10
+  },
+  "substack": {
+    "name": "substack",
+    "default_content_type": "article",
+    "display_limit": 10
+  },
+  "hacker_news": {
+    "name": "hacker_news",
+    "default_content_type": "post",
+    "display_limit": 10
+  }
+}

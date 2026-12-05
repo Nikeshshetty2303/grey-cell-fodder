@@ -1,0 +1,25 @@
+{
+  "ai-engineering": {
+    "name": "AI Engineering",
+    "targets": {},
+    "discovery": {
+      "topics": {
+        "Model evaluation": ["model evaluation", "llm evaluation", "evals", "benchmark", "benchmarks"],
+        "AI agents": ["ai agents", "llm agents", "agentic", "tool calling", "tool use"],
+        "Model inference": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
+      },
+      "queries": {
+        "hacker_news": {
+          "AI engineering": "LLM",
+          "Model evaluation": "LLM evaluation",
+          "AI agents": "AI agents",
+          "Model inference": "LLM inference"
+        },
+        "arxiv": {
+          "AI and ML papers": "cat:cs.AI OR cat:cs.LG",
+          "Language models": "cat:cs.CL AND (abs:evaluation OR abs:agent OR abs:inference)"
+        }
+      }
+    }
+  }
+}

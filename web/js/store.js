@@ -1,0 +1,72 @@
+// Persistence in localStorage: run history, read items, theme.
+
+export const DEFAULT_DOMAIN = "ai-engineering";
+const READ_KEY = "gcf:read";
+const MAX_RUNS = 25;
+const MAX_READ = 2000;
+
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
+}
+
+export const itemKey = (item) => `${item.provider}:${item.external_id}`;
+
+// The first domain owns the original keys so existing data needs no copy or rewrite.
+function domainKey(domain, setting, legacyKey) {
+  return domain === DEFAULT_DOMAIN ? legacyKey : `gcf:domain:${domain}:${setting}`;
+}
+
+function runsKey(domain) { return domainKey(domain, "runs", "gcf:runs"); }
+export function loadRuns(domain) { return load(runsKey(domain), []); }
+
+export function saveRun(domain, items, coverage, discover) {
+  const runs = loadRuns(domain);
+  const prev = runs[0] ? new Set(runs[0].items.map(itemKey)) : null;
+  const stored = items.map((it) => ({
+    provider: it.provider,
+    external_id: it.external_id,
+    content_type: it.content_type,
+    title: it.title,
+    url: it.url,
+    published_at: it.published_at,
+    cover_url: it.cover_url ?? null,
+    snippet: it.snippet ? it.snippet.slice(0, 400) : null,
+    discovery_topic: it.discovery_topic ?? null,
+    isNew: prev ? !prev.has(itemKey(it)) : false, // first run has nothing to compare to
+  }));
+  const run = { id: String(Date.now()), at: new Date().toISOString(), items: stored, coverage, discover };
+  const next = [run, ...runs].slice(0, MAX_RUNS);
+  // If storage is full, drop the oldest runs until the write fits.
+  while (next.length && !save(runsKey(domain), next)) next.pop();
+  return { run, runs: next };
+}
+
+export function clearRuns(domain) {
+  try { localStorage.removeItem(runsKey(domain)); } catch { /* ignore */ }
+}
+
+export function loadRead() { return new Set(load(READ_KEY, [])); }
+export function markRead(set, key) {
+  set.add(key);
+  save(READ_KEY, [...set].slice(-MAX_READ));
+}
+
+export function getTheme() { try { return localStorage.getItem("gcf:theme") || "dark"; } catch { return "dark"; } }
+export function setTheme(t) { try { localStorage.setItem("gcf:theme", t); } catch { /* ignore */ } }
+export function loadDomain() { return load("gcf:domain", DEFAULT_DOMAIN); }
+export function saveDomain(domain) { save("gcf:domain", domain); }
+export function loadDiscovery(domain) {
+  return load(domainKey(domain, "discover", "gcf:discover-ai"), false);
+}
+export function saveDiscovery(domain, enabled) {
+  save(domainKey(domain, "discover", "gcf:discover-ai"), enabled);
+}
+export function loadSourcePreferences(domain) {
+  return load(domainKey(domain, "sources", "gcf:sources"), {});
+}
+export function saveSourcePreferences(domain, preferences) {
+  return save(domainKey(domain, "sources", "gcf:sources"), preferences);
+}

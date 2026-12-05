@@ -1,4 +1,4 @@
-# Fast hooks only. The full gate (mypy, pytest) runs in `just check` and in CI.
+# Fast hooks only. The full gate runs in just check and CI.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.11.0

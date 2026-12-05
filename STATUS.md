@@ -1,7 +1,7 @@
 # Status
 
 **Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 13 Nov 2026
+**Last updated:** 5 Dec 2026
 
 ## Done
 
@@ -9,6 +9,13 @@
       HTML/CSS/JS served by FastAPI, four Phase 0 sources (HF deferred)
 - [x] Repo foundation: git, uv, justfile, CI, pre-commit, AGENTS.md, ADRs
 - [x] Folder skeleton and a runnable FastAPI app that serves `web/`
+- [x] On-demand refresh prototype for YouTube, arXiv, Substack, and Hacker News
+- [x] Manage sources panel with provider and target switches, session targets, and browser-saved targets
+- [x] One provider limit for saved and discovered items, with saved-target coverage where slots allow
+- [x] Opt-in AI discovery with broad Hacker News and arXiv searches and recency/topic ranking
+- [x] Domain selector and Settings for domain-specific targets, limits, discovery, and run history
+- [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
+- [x] Providers ship without built-in targets. Add and keep targets in Settings
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
@@ -28,13 +35,13 @@
 - **Raw payload history (recommended).** Append-only `raw_payloads` table so payload history
   survives adapter changes; `items.raw` alone keeps only the latest copy.
 - **Run reproducibility (recommended).** `runs.config_hash` and `runs.ranker_version`.
-- **Pinned lists.** Which Substacks and YouTube channel IDs seed `sources.yaml`.
 - **GitHub repo.** Local git is initialised; `gh auth login` + `gh repo create` still to do.
 
 ## Notes
 
-- `.env` needs only `CONTACT_EMAIL` in Phase 0.
-- YouTube Phase 0 uses channel RSS: no API key, no quota. Verify `media:statistics` and
-  `media:starRating` are present against a fixture on day 1; if absent, fall back to the Data
-  API `videos.list` (1 quota unit per 50 ids).
+- The working prototype serves `backend.main:app` from the repo root. The `just` recipes
+  use Python 3.12 with `requirements.txt` and `requirements-dev.txt`.
+- The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
+- Backend defaults live in `backend/config/sources.json`. See ADR 0004 for browser source preferences.
+- `backend/config/domains.json` defines each domain's default targets and discovery profile.
 - Estimated effort for Phase 0 is ~5 focused days, but 1–2 weeks part-time is realistic.

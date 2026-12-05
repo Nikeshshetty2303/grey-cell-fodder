@@ -2,37 +2,42 @@
 
 *Feed for the little grey cells.*
 
-A personal, on-demand feed and learning tool for AI engineering content. It fetches from
-sources I choose, ranks by what matters, and (later) helps me actually learn and retain it.
+A personal, on-demand feed and learning tool, starting with AI Engineering. It fetches
+from sources you choose and ranks items using topic relevance and recency.
 
-**Status:** Phase 0 — fetch and display. No LLM, no embeddings, no ranking beyond simple sorts.
+**Status:** Phase 0 — deterministic fetching, discovery, and display.
 See [`STATUS.md`](STATUS.md) for the live state and [`docs/initial-plan.md`](docs/initial-plan.md)
 for the full idea.
 
 ## Quickstart
 
-Prerequisites: [uv](https://docs.astral.sh/uv/) and [just](https://github.com/casey/just).
-Python 3.12 is managed by `uv` and pinned in `backend/.python-version`.
+Install [uv](https://docs.astral.sh/uv/) and [just](https://github.com/casey/just).
+Run these commands from the repository root. The recipes use Python 3.12 through uv.
 
 ```powershell
-just install   # sync dependencies, install git hooks
+just install   # prepare the Python check environment and install Git hooks
 just dev       # http://127.0.0.1:8000
-just check     # ruff + mypy + pytest
+just check     # Ruff lint and formatting, mypy, and offline unit tests
 ```
 
-Without `just`, run from `backend/`: `uv run uvicorn main:app --reload` and `uv run pytest`.
+To run the server directly from the repository root:
+
+```powershell
+uv run --no-project --python 3.12 --with-requirements requirements.txt uvicorn backend.main:app --reload
+```
+
+Add targets in **Settings → Sources & limits**. For YouTube, copy `.env.example` to
+`.env` and set `YOUTUBE_API_KEY`.
 
 ## Layout
 
 ```
-backend/          FastAPI app, adapters, storage, pipeline (flat modules, see ADR 0002)
+backend/          FastAPI app, adapters, and refresh pipeline
   sources/        one file per source; the only code that knows a source's API
-  core/           shared plumbing: http client, rate limiting, URL canonicalization
-  storage/        SQLite engine and repositories
-  pipeline/       run orchestration
-  api/            routers: items, runs (SSE), events
-  models/         domain.py (Pydantic) and tables.py (SQLAlchemy)
-  config/         sources.yaml, ranking.yaml
+  pipeline/       run orchestration and ranking
+  api/            feed, source, and domain endpoints
+  model/          Pydantic models
+  config/         provider defaults and domain discovery profiles
 web/              vanilla HTML/CSS/ES modules, served by the backend (ADR 0003)
 docs/             initial-plan.md, phase-0.md, decisions/ (ADRs), sources/ (per-source notes)
 ```

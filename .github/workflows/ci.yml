@@ -8,9 +8,6 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
     steps:
       - uses: actions/checkout@v4
 
@@ -18,19 +15,15 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-          enable-cache: true
-
-      - name: Sync dependencies
-        run: uv sync --locked
 
       - name: Lint
-        run: uv run ruff check .
+        run: uv run --no-project --with-requirements requirements-dev.txt ruff check backend
 
       - name: Format check
-        run: uv run ruff format --check .
+        run: uv run --no-project --with-requirements requirements-dev.txt ruff format --check backend
 
       - name: Type check
-        run: uv run mypy .
+        run: uv run --no-project --with-requirements requirements-dev.txt mypy backend
 
       - name: Tests
-        run: uv run pytest -q
+        run: uv run --no-project --with-requirements requirements-dev.txt python -m unittest discover -s backend/tests/unit -v

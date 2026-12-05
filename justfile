@@ -1,40 +1,30 @@
-set shell := ["powershell", "-NoProfile", "-Command"]
+set windows-shell := ["powershell", "-NoProfile", "-Command"]
 
-# List available recipes
+runtime := "uv run --no-project --python 3.12 --with-requirements requirements.txt"
+tools := "uv run --no-project --python 3.12 --with-requirements requirements-dev.txt"
+hook_python := if os() == "windows" { ".venv-check/Scripts/python.exe" } else { ".venv-check/bin/python" }
+
 default:
     @just --list
 
-# Sync dependencies and install the git hooks
 install:
-    uv sync --directory backend
-    uv run --directory backend pre-commit install
+    uv venv --python 3.12 --allow-existing .venv-check
+    uv pip install --python {{hook_python}} -r requirements-dev.txt
+    {{hook_python}} -m pre_commit install
 
-# Run the API and serve web/ at http://127.0.0.1:8000
 dev:
-    uv run --directory backend uvicorn main:app --reload --port 8000
+    {{runtime}} uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 
-# Run the test suite (offline; never touches the network)
 test:
-    uv run --directory backend pytest
+    {{tools}} python -m unittest discover -s backend/tests/unit -v
 
-# Lint, format check, and type check
 lint:
-    uv run --directory backend ruff check .
-    uv run --directory backend ruff format --check .
-    uv run --directory backend mypy .
+    {{tools}} ruff check backend
+    {{tools}} ruff format --check backend
+    {{tools}} mypy backend
 
-# Auto-fix formatting and safe lint issues
 fmt:
-    uv run --directory backend ruff format .
-    uv run --directory backend ruff check --fix .
+    {{tools}} ruff format backend
+    {{tools}} ruff check --fix backend
 
-# Everything CI runs
 check: lint test
-
-# Create a new Alembic migration
-new-migration name:
-    uv run --directory backend alembic revision --autogenerate -m "{{name}}"
-
-# Apply migrations
-db-upgrade:
-    uv run --directory backend alembic upgrade head

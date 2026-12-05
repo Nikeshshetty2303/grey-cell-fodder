@@ -1,39 +1,60 @@
-/**
- * Minimal API client. One place for the base URL, headers, and error handling.
- * The backend serves this page, so requests are same-origin: no base URL, no CORS.
- *
- * @typedef {object} Item
- * @property {string} source
- * @property {string} external_id
- * @property {string} title
- * @property {string} [canonical_url]
- */
+// Talks to the FastAPI backend. Add ?demo to the URL to use sample data without a backend.
 
-/**
- * @param {string} path
- * @returns {Promise<any>}
- */
-export async function getJson(path) {
-  const response = await fetch(path, { headers: { accept: "application/json" } });
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText} — ${path}`);
-  }
+export async function fetchDomains() {
+  const response = await fetch("/api/feed/domains");
+  if (!response.ok) throw new Error("Could not load domains.");
   return response.json();
 }
 
-/**
- * @param {string} path
- * @param {unknown} body
- * @returns {Promise<any>}
- */
-export async function postJson(path, body) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    throw new Error(`${response.status} ${response.statusText} — ${path}`);
+export async function runRefresh(domain, settings, discover) {
+  if (new URLSearchParams(location.search).has("demo")) {
+    return { items: await demoRefresh(), coverage: {} };
   }
-  return response.json();
+
+  let res;
+  try {
+    const query = new URLSearchParams({ domain, discover });
+    res = await fetch(`/api/feed/refresh?${query}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    });
+  } catch {
+    throw new Error("Can't reach the backend. Check that the server is running.");
+  }
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (await res.json()).detail; } catch { /* body wasn't JSON */ }
+    throw new Error(typeof detail === "string" && detail ? detail : `The server returned ${res.status}.`);
+  }
+  return {
+    items: await res.json(),
+    coverage: JSON.parse(res.headers.get("X-Target-Coverage") ?? "{}"),
+  };
+}
+
+// ---- demo data (only used with ?demo) ----
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function demoRefresh() {
+  await sleep(1800);
+  const now = Date.now();
+  const mk = (provider, content_type, title, hoursAgo, snippet, id) => ({
+    provider, content_type, title, external_id: id,
+    url: `https://example.com/${provider}/${id}`,
+    published_at: new Date(now - hoursAgo * 3600e3).toISOString(),
+    cover_url: null, snippet: snippet ?? null,
+  });
+  // Shuffle which items appear so consecutive runs show "new" markers.
+  const bump = Math.floor((now / 1000) % 3);
+  return [
+    mk("youtube", "video", "Let's build GPT: from scratch, in code", 5, "We build a Generatively Pretrained Transformer following the paper.", "y" + (1 + bump)),
+    mk("youtube", "video", "Why agents keep failing in production", 30, "A walkthrough of the failure modes.", "y9"),
+    mk("arxiv", "paper", "Scaling Test-Time Compute for Small Reasoning Models", 3, "<p>We study how <b>inference-time</b> compute trades off against model size.</p>", "a" + (1 + bump)),
+    mk("arxiv", "paper", "A Survey of Retrieval-Augmented Generation Evaluation", 9, "Evaluation of RAG systems remains fragmented.", "a8"),
+    mk("arxiv", "paper", "Sparse Mixture of Experts, Revisited", 20, null, "a7"),
+    mk("substack", "article", "The AI Engineer's guide to evals", 12, "What to measure before you ship.", "s" + (1 + bump)),
+    mk("hacker_news", "post", "Show HN: A tiny vector store in 200 lines", 2, null, "h" + (1 + bump)),
+    mk("hacker_news", "post", "LLM inference is memory-bound, and here is why", 7, null, "h9"),
+  ];
 }

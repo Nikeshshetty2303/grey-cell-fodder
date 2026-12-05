@@ -1,21 +1,17 @@
-"""Smoke test for the app skeleton: wiring, static mount, and the flat-layout import path."""
+from unittest import TestCase
 
 from fastapi.testclient import TestClient
 
-import main
+from backend.main import app
 
 
-def test_health() -> None:
-    with TestClient(main.app) as client:
-        response = client.get("/api/health")
+class AppSmokeTest(TestCase):
+    def test_frontend_and_health_endpoint(self) -> None:
+        with TestClient(app) as client:
+            health = client.get("/api/health")
+            page = client.get("/")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "phase": "0"}
-
-
-def test_frontend_is_served() -> None:
-    with TestClient(main.app) as client:
-        response = client.get("/")
-
-    assert response.status_code == 200
-    assert "Grey Cell Fodder" in response.text
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.json(), {"status": "ok", "phase": "0"})
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Grey Cell Fodder", page.text)
