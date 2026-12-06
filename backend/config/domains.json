@@ -15,7 +15,7 @@
       },
       {
         "name": "LLM Releases",
-        "phrases": ["new LLM releases and model benchmarks", "new open-weight language model release and evaluation"],
+        "phrases": ["new open-weight language model release and evaluation"],
         "terms": ["model release", "model launch", "model card", "open-weight model", "release notes", "benchmark results"]
       }
     ],

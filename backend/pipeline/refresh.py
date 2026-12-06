@@ -160,7 +160,7 @@ async def refresh_feed(
                 )
                 discovered = [(item, evidence.concepts[0]) for item, evidence in found.values()]
                 results, coverage = select_provider_items(
-                    usual, discovered, profile.topics, now, source.display_limit
+                    usual, discovered, profile.topics, now, source.display_limit, selected_share=30
                 )
                 selected_ids = {item.external_id for _, items in usual for item in items}
                 shown_ids = {candidate.item.external_id for candidate in results}

@@ -22,13 +22,14 @@
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
 - [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
+- [x] YouTube Discover reserves a 30/70 split for selected channels and discovery, with backfill
 - [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 
 ## Next (in order)
 
-1. Evaluate YouTube retrieval, then plan the 30/70 slot split and ranking experiments
+1. Evaluate the narrower LLM Releases query and tune ranking using first-party feedback
 2. `core/http.py` (User-Agent, timeouts, retries, ETag cache) and `core/ratelimit.py`
 3. Hacker News adapter + `storage/repo.py` upserts + `scripts/fetch_once.py`, with fixture tests
 
