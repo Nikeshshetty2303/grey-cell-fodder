@@ -10,7 +10,7 @@ import {
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
-import { showConcepts } from "./concepts.js?v=youtube-concepts";
+import { showConcepts } from "./concepts.js?v=concept-editor";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 
 const $ = (id) => document.getElementById(id);

@@ -237,7 +237,26 @@ a { color: inherit; }
 }
 .source-form button { justify-self: start; }
 .source-form textarea { resize: vertical; }
-.concept-form { margin-block: 14px; }
+#concept-editor {
+  width: min(34rem, calc(100% - 24px)); max-height: calc(100% - 32px);
+  padding: clamp(16px, 4vw, 24px); color: var(--fg); background: var(--surface);
+  border: 1px solid var(--line-2); border-radius: var(--radius-lg);
+}
+#concept-editor::backdrop { background: rgb(0 0 0 / 62%); }
+.concept-form { gap: 16px; padding: 0; }
+.concept-form h2 { margin: 0; font: 500 1.8rem/1.1 var(--editorial); }
+.concept-form fieldset { min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.concept-form legend { padding-inline: 4px; font-weight: 600; font-size: .875rem; }
+.concept-form legend span { color: var(--fg-3); font-weight: 400; }
+.concept-form fieldset p { margin: 0 0 8px; }
+.concept-inputs { display: grid; gap: 8px; }
+.concept-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.concept-form input { min-height: 40px; }
+#concept-form-status { margin: 0; }
+#concept-form-status:empty { display: none; }
+.concept-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.concept-save { color: var(--bg); background: var(--fg); border-color: var(--fg); font-weight: 600; }
+.concept-save:hover { color: var(--bg); background: var(--fg-2); }
 .concept-list { list-style: none; padding: 0; margin: 14px 0 0; }
 .concept-row {
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start;

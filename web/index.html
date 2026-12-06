@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=run-details">
+  <link rel="stylesheet" href="styles.css?v=concept-editor">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -128,15 +128,28 @@
             <p class="sources-note">YouTube Discover rotates through the search phrases in your active concepts.</p>
             <button type="button" class="sources-button" id="concept-add" disabled>Add concept</button>
             <p id="concept-status" class="sources-note" role="status"></p>
-            <form class="source-form concept-form" id="concept-form" hidden>
-              <label>Concept name <input name="name" required maxlength="80"></label>
-              <label>YouTube search phrases (one per line) <textarea name="phrases" rows="3" required></textarea></label>
-              <label>Related terms (one per line) <textarea name="terms" rows="3"></textarea></label>
-              <div class="source-target-controls">
-                <button type="submit" class="sources-button">Save concept</button>
-                <button type="button" class="text-btn" id="concept-cancel">Cancel</button>
-              </div>
-            </form>
+            <dialog id="concept-editor" aria-labelledby="concept-editor-title">
+              <form class="source-form concept-form" id="concept-form">
+                <h2 id="concept-editor-title"></h2>
+                <label>Concept name <input name="name" required maxlength="80" autofocus></label>
+                <fieldset>
+                  <legend>YouTube search phrases</legend>
+                  <p class="sources-note">Add at least one phrase that YouTube Discover can search.</p>
+                  <div id="concept-phrases" class="concept-inputs"></div>
+                  <button type="button" class="text-btn" id="concept-add-phrase">Add search phrase</button>
+                </fieldset>
+                <fieldset>
+                  <legend>Related terms <span>(optional)</span></legend>
+                  <div id="concept-terms" class="concept-inputs"></div>
+                  <button type="button" class="text-btn" id="concept-add-term">Add related term</button>
+                </fieldset>
+                <p id="concept-form-status" class="sources-note" role="status"></p>
+                <div class="concept-form-actions">
+                  <button type="button" class="sources-button" id="concept-cancel">Cancel</button>
+                  <button type="submit" class="sources-button concept-save">Save concept</button>
+                </div>
+              </form>
+            </dialog>
             <ul id="concept-list" class="source-cards concept-list"></ul>
           </section>
           <section id="settings-discovery" aria-label="Discovery" hidden>
@@ -201,7 +214,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=run-details"></script>
+  <script type="module" src="js/app.js?v=concept-editor"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

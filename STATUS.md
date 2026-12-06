@@ -22,6 +22,7 @@
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
 - [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
+- [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 

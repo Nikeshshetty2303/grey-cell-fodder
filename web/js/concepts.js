@@ -1,13 +1,28 @@
 import { loadPreferences, setConcepts } from "./source-preferences.js?v=youtube-concepts";
 
 const form = document.getElementById("concept-form");
+const editor = document.getElementById("concept-editor");
+const editorTitle = document.getElementById("concept-editor-title");
+const formStatus = document.getElementById("concept-form-status");
 const list = document.getElementById("concept-list");
 const status = document.getElementById("concept-status");
 const add = document.getElementById("concept-add");
 const cancel = document.getElementById("concept-cancel");
 const nameField = form.elements.namedItem("name");
-const phraseField = form.elements.namedItem("phrases");
-const termsField = form.elements.namedItem("terms");
+const phrases = {
+  rows: document.getElementById("concept-phrases"),
+  add: document.getElementById("concept-add-phrase"),
+  label: "Search phrase",
+  placeholder: "e.g. context management for LLMs",
+  limit: 8,
+};
+const terms = {
+  rows: document.getElementById("concept-terms"),
+  add: document.getElementById("concept-add-term"),
+  label: "Related term",
+  placeholder: "e.g. context compaction",
+  limit: 20,
+};
 let domain;
 let concepts = [];
 let editing = -1;
@@ -24,7 +39,8 @@ function action(label, name, click) {
 }
 
 function closeEditor() {
-  form.hidden = true;
+  if (editor.open) editor.close();
+  formStatus.textContent = "";
   form.reset();
   editing = -1;
 }
@@ -32,12 +48,53 @@ function closeEditor() {
 function openEditor(index) {
   const concept = concepts[index];
   editing = index;
+  editorTitle.textContent = concept ? "Edit concept" : "New concept";
   nameField.value = concept?.name ?? "";
-  phraseField.value = concept?.phrases.join("\n") ?? "";
-  termsField.value = concept?.terms.join("\n") ?? "";
-  status.textContent = "";
-  form.hidden = false;
+  setRows(phrases, concept?.phrases ?? [""]);
+  setRows(terms, concept?.terms ?? []);
+  formStatus.textContent = "";
+  editor.showModal();
   nameField.focus();
+}
+
+function updateRows(group) {
+  [...group.rows.children].forEach((row, index) => {
+    const label = `${group.label} ${index + 1}`;
+    row.firstElementChild.setAttribute("aria-label", label);
+    row.lastElementChild.setAttribute("aria-label", `Remove ${label.toLowerCase()}`);
+  });
+  group.add.disabled = group.rows.children.length >= group.limit;
+}
+
+function appendRow(group, value = "") {
+  const row = document.createElement("div");
+  row.className = "concept-input-row";
+  const input = document.createElement("input");
+  input.maxLength = 120;
+  input.placeholder = group.placeholder;
+  input.value = value;
+  row.append(input, action("Remove", group.label, () => {
+    const next = row.nextElementSibling ?? row.previousElementSibling;
+    row.remove();
+    updateRows(group);
+    (next?.firstElementChild ?? group.add).focus();
+  }));
+  group.rows.append(row);
+  return input;
+}
+
+function setRows(group, values) {
+  group.rows.replaceChildren();
+  for (const value of values) appendRow(group, value);
+  updateRows(group);
+}
+
+for (const group of [phrases, terms]) {
+  group.add.addEventListener("click", () => {
+    const input = appendRow(group);
+    updateRows(group);
+    input.focus();
+  });
 }
 
 function write(next) {
@@ -73,8 +130,9 @@ function render() {
       concepts = next;
       setConcepts(domain, next);
     });
-    controls.append(toggle,
-      action("Edit", concept.name, () => openEditor(index)),
+    const edit = action("Edit", concept.name, () => openEditor(index));
+    edit.classList.add("concept-edit");
+    controls.append(toggle, edit,
       action("Remove", concept.name, () => {
         closeEditor();
         write(concepts.filter((_, position) => position !== index));
@@ -103,35 +161,31 @@ export async function showConcepts(selectedDomain, defaults = []) {
   }
 }
 
-const lines = (value) => [...new Set(value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+const values = (group) => [...new Set([...group.rows.querySelectorAll("input")]
+  .map((input) => input.value.trim()).filter(Boolean))];
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const name = nameField.value.trim();
-  const phrases = lines(phraseField.value);
-  const terms = lines(termsField.value);
-  if (!name || !phrases.length) {
-    status.textContent = "Enter a concept name and at least one search phrase.";
-    return;
-  }
-  if (phrases.length > 8 || terms.length > 20 || [...phrases, ...terms].some((line) => line.length > 120)) {
-    status.textContent = "Use up to 8 phrases and 20 related terms, with up to 120 characters per line.";
+  const searchPhrases = values(phrases);
+  if (!name || !searchPhrases.length) {
+    formStatus.textContent = "Enter a concept name and at least one search phrase.";
     return;
   }
   if (concepts.some((item, index) => index !== editing && item.name.toLowerCase() === name.toLowerCase())) {
-    status.textContent = "A concept with that name already exists.";
+    formStatus.textContent = "A concept with that name already exists.";
     return;
   }
-  const concept = { name, phrases, terms, enabled: concepts[editing]?.enabled ?? true };
-  const next = editing < 0 ? [...concepts, concept] : concepts.with(editing, concept);
+  const index = editing < 0 ? concepts.length : editing;
+  const concept = { name, phrases: searchPhrases, terms: values(terms), enabled: concepts[index]?.enabled ?? true };
+  const next = index === concepts.length ? [...concepts, concept] : concepts.with(index, concept);
   closeEditor();
-  status.textContent = "";
   write(next);
-  add.focus();
+  list.children[index].querySelector(".concept-edit").focus();
 });
 add.addEventListener("click", () => openEditor(-1));
-cancel.addEventListener("click", () => {
+cancel.addEventListener("click", closeEditor);
+editor.addEventListener("cancel", (event) => {
+  event.preventDefault();
   closeEditor();
-  status.textContent = "";
-  add.focus();
 });
