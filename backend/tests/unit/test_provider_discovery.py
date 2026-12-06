@@ -15,7 +15,7 @@ from backend.sources.youtube import fetch_youtube
 
 
 class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
-    async def test_searches_once_for_recent_videos(self) -> None:
+    async def test_searches_once_for_recent_videos_ordered_by_views(self) -> None:
         requests: list[httpx.Request] = []
 
         def respond(request: httpx.Request) -> httpx.Response:
@@ -46,6 +46,7 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
         self.assertEqual(search.path, "/youtube/v3/search")
         self.assertEqual(search.params["type"], "video")
         self.assertEqual(search.params["q"], "LLM agents")
+        self.assertEqual(search.params["order"], "viewCount")
         self.assertEqual(search.params["maxResults"], "5")
         since = datetime.fromisoformat(search.params["publishedAfter"])
         self.assertAlmostEqual((datetime.now(UTC) - since) / timedelta(days=1), 30, places=3)

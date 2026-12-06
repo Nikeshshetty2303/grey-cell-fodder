@@ -35,7 +35,7 @@ async def _search_youtube(
             "type": "video",
             "q": target.target,
             "publishedAfter": since.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "order": "relevance",
+            "order": "viewCount",
             "maxResults": min(target.fetch_limit, 50),
             "key": api_key,
         },
