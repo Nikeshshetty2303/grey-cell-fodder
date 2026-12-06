@@ -13,12 +13,14 @@ from pydantic import ValidationError
 from ..config.domains import DEFAULT_DOMAIN, DiscoveryConfig, DomainProfile, load_domains
 from ..model.content import ContentItem
 from ..model.sources import Source, SourceTarget
+from ..model.youtube_discovery import YouTubeSearch
 from ..sources.arxiv import fetch_arxiv
 from ..sources.hacker_news import fetch_hacker_news
 from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
 from ..sources.youtube import fetch_youtube
 from .ranking import Candidate, rank_key, select_provider_items
+from .youtube_discovery import collect_candidates
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.json"
 logger = logging.getLogger(__name__)
@@ -92,12 +94,6 @@ async def _fetch_discovery(
             logger.warning("Public Substack discovery failed. Continuing with selected sources.")
             return []
         return [(item, topic) for item in items]
-    if source.name == "youtube" and searches:
-        if not os.getenv("YOUTUBE_API_KEY"):
-            logger.warning("Skipping YouTube discovery because YOUTUBE_API_KEY is not set.")
-            return []
-        searches = dict(list(searches.items())[:1])
-
     targets = [
         SourceTarget(
             id="discovery",
@@ -126,6 +122,7 @@ async def refresh_feed(
     profile: DiscoveryConfig,
     *,
     discover: bool = False,
+    youtube_search: YouTubeSearch | None = None,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     load_dotenv()
     queries = (
@@ -135,11 +132,17 @@ async def refresh_feed(
     )
     if "substack" in queries and (not tavily_search_enabled() or not tavily_api_key()):
         queries.pop("substack")
+    queries.pop("youtube", None)
+    youtube_search = youtube_search if discover else None
     enabled = [
         source
         for source in sources
         if source.enabled
-        and (source.name in queries or any(target.enabled for target in source.targets))
+        and (
+            source.name in queries
+            or (source.name == "youtube" and youtube_search is not None)
+            or any(target.enabled for target in source.targets)
+        )
     ]
     now = datetime.now(UTC)
 
@@ -150,6 +153,22 @@ async def refresh_feed(
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
 
         async def select(source: Source) -> tuple[list[Candidate], tuple[int, int]]:
+            if source.name == "youtube" and youtube_search is not None:
+                usual, found = await asyncio.gather(
+                    _fetch_saved_targets(source, client),
+                    collect_candidates(youtube_search, FETCHERS["youtube"], client),
+                )
+                discovered = [(item, evidence.concepts[0]) for item, evidence in found.values()]
+                results, coverage = select_provider_items(
+                    usual, discovered, profile.topics, now, source.display_limit
+                )
+                selected_ids = {item.external_id for _, items in usual for item in items}
+                shown_ids = {candidate.item.external_id for candidate in results}
+                youtube_search.trace.selected_overlap = len(selected_ids & found.keys())
+                for video_id, (_, evidence) in found.items():
+                    evidence.from_selected_channel = video_id in selected_ids
+                    evidence.shown = video_id in shown_ids
+                return results, coverage
             usual, discoveries = await asyncio.gather(
                 _fetch_saved_targets(source, client),
                 _fetch_discovery(source, queries.get(source.name, {}), client, now),

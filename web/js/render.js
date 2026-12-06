@@ -109,6 +109,29 @@ export function renderSavedFeed(container, items, options) {
   container.replaceChildren(...items.map((item, index) => renderItem(item, options, index + 1, true)));
 }
 
+export function renderYouTubeRetrieval(panel, trace) {
+  panel.hidden = !trace;
+  if (!trace) return;
+  const count = trace.queries.length;
+  panel.querySelector("summary").textContent =
+    `YouTube search · ${plural(count, "query", "queries")} · ${plural(trace.unique_candidates, "candidate")}`;
+  const queries = trace.queries.map((query) =>
+    el("li", {}, el("strong", { text: query.phrase }),
+      ` · ${query.concepts.join(", ")} · ${query.status === "failed" ? "Search failed" : plural(query.result_count, "result")}`));
+  const candidates = (trace.candidates ?? []).map((candidate) =>
+    el("li", {}, el("a", { href: safeUrl(candidate.url), target: "_blank", rel: "noopener noreferrer", text: candidate.title }),
+      el("p", { class: "sources-note", text: [
+        candidate.concepts.join(", "), candidate.queries.join(" / "),
+        candidate.from_selected_channel ? "Also from a selected channel" : "",
+        candidate.shown ? "In this feed" : "",
+      ].filter(Boolean).join(" · ") })));
+  panel.querySelector(".retrieval-content").replaceChildren(
+    el("ul", {}, queries),
+    trace.selected_overlap ? el("p", { class: "sources-note", text: `${plural(trace.selected_overlap, "candidate")} also returned by selected channels.` }) : null,
+    candidates.length ? el("ol", { "aria-label": "YouTube candidates" }, candidates) : null,
+  );
+}
+
 function coverageLabel([represented, total]) {
   return `${represented} of ${total} targets with results represented`;
 }

@@ -1,0 +1,119 @@
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from fastapi.testclient import TestClient
+from pydantic import HttpUrl
+
+from backend.config.domains import YouTubeConcept
+from backend.main import app
+from backend.model.content import ContentItem
+from backend.model.sources import SourceTarget
+from backend.pipeline.refresh import FETCHERS
+from backend.pipeline.youtube_discovery import plan_queries
+
+
+class YouTubeConceptTest(TestCase):
+    def test_queries_rotate_and_identical_phrases_keep_both_concepts(self) -> None:
+        concepts = [
+            YouTubeConcept(name="Evaluation", phrases=["eval walkthrough", "LLM testing"]),
+            YouTubeConcept(name="Agents", phrases=["agent tools", " Eval   Walkthrough "]),
+            YouTubeConcept(name="Inference", phrases=["vLLM profiling"]),
+            YouTubeConcept(name="Disabled", phrases=["ignore this"], enabled=False),
+        ]
+        first = plan_queries(concepts, 0)
+        self.assertEqual(
+            [query.phrase for query in first], ["eval walkthrough", "agent tools", "vLLM profiling"]
+        )
+        self.assertEqual(first[0].concepts, ["Evaluation", "Agents"])
+        self.assertIn("LLM testing", [query.phrase for query in plan_queries(concepts, 1)])
+
+    def test_run_uses_saved_concepts_and_preserves_candidate_evidence(self) -> None:
+        searches: list[str] = []
+        now = datetime.now(UTC)
+
+        def item(video_id: str) -> ContentItem:
+            return ContentItem(
+                provider="youtube",
+                external_id=video_id,
+                title=f"Video {video_id}",
+                url=HttpUrl(f"https://www.youtube.com/watch?v={video_id}"),
+                published_at=now,
+                content_type="video",
+            )
+
+        async def fetch(target: SourceTarget, client: httpx.AsyncClient) -> list[ContentItem]:
+            if target.kind != "search":
+                return [item("picked")]
+            self.assertEqual(target.fetch_limit, 15)
+            searches.append(target.target)
+            if target.target == "offline":
+                raise httpx.ConnectError("mock search failure")
+            return [item("picked"), item("shared"), item(target.target)]
+
+        concepts = [
+            {"name": "A", "phrases": ["agents", "implementation"], "terms": ["tool calling"]},
+            {"name": "B", "phrases": ["inference"]},
+            {"name": "C", "phrases": ["offline"]},
+            {"name": "Hidden", "phrases": ["never"], "enabled": False},
+        ]
+        settings = {
+            "arxiv": {"enabled": False},
+            "hacker_news": {"enabled": False},
+            "substack": {"enabled": False},
+            "youtube": {
+                "display_limit": 2,
+                "custom": [{"id": str(uuid4()), "name": "Picked channel", "target": "@picked"}],
+            },
+        }
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict(
+                "os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.db"), "YOUTUBE_API_KEY": "test"}
+            ),
+            patch.dict(FETCHERS, {"youtube": fetch}),
+            TestClient(app) as client,
+        ):
+            saved = client.put("/api/feed/preferences", json={"revision": 0, "concepts": concepts})
+            self.assertEqual(saved.status_code, 200, saved.text)
+            updated = client.put("/api/feed/preferences", json={"revision": 1, "discover": True})
+            self.assertEqual(updated.json()["concepts"], saved.json()["concepts"])
+            response = client.post("/api/feed/runs?discover=true", json=settings)
+            self.assertEqual(response.status_code, 200, response.text)
+            run = response.json()
+            trace = run["youtube_discovery"]
+            self.assertEqual(searches, ["agents", "inference", "offline"])
+            self.assertEqual(
+                [(q["status"], q["result_count"]) for q in trace["queries"]],
+                [("ok", 3), ("ok", 3), ("failed", 0)],
+            )
+            self.assertEqual(trace["unique_candidates"], 4)
+            self.assertEqual(trace["selected_overlap"], 1)
+            overlap = next(
+                candidate for candidate in trace["candidates"] if candidate["from_selected_channel"]
+            )
+            self.assertEqual(overlap["concepts"], ["A", "B"])
+            self.assertEqual(overlap["queries"], ["agents", "inference"])
+            self.assertTrue(overlap["shown"])
+            self.assertEqual(len(run["items"]), 2)
+            selected = next(entry for entry in run["items"] if entry["external_id"] == "picked")
+            self.assertIsNone(selected["discovery_topic"])
+            archived = client.get("/api/feed/runs").json()[0]["youtube_discovery"]
+            self.assertEqual(archived["queries"], trace["queries"])
+            self.assertEqual(archived["candidates"], [])
+
+            searches.clear()
+            client.post("/api/feed/runs?discover=false", json=settings)
+            self.assertEqual(searches, [])
+            client.post("/api/feed/runs?discover=true", json=settings)
+            self.assertEqual(searches, ["inference", "offline", "implementation"])
+
+            client.put("/api/feed/preferences", json={"revision": 2, "concepts": []})
+            searches.clear()
+            off = client.post("/api/feed/runs?discover=true", json=settings)
+            self.assertIsNone(off.json()["youtube_discovery"])
+            self.assertEqual(searches, [])

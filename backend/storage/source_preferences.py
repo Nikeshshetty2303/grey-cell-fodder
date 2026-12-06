@@ -24,3 +24,14 @@ def write_preferences(domain: str, settings: str, revision: int) -> int | None:
                 (settings, domain, revision),
             )
         return revision + 1 if cursor.rowcount else None
+
+
+def advance_youtube_rotation(domain: str) -> int:
+    with database() as db, db:
+        previous = db.execute(
+            """INSERT INTO youtube_search_rotation (domain, position) VALUES (?, 1)
+               ON CONFLICT (domain) DO UPDATE SET position = position + 1
+               RETURNING position - 1""",
+            (domain,),
+        ).fetchone()
+        return int(previous[0])

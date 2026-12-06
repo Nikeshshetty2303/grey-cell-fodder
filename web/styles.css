@@ -231,11 +231,24 @@ a { color: inherit; }
 .source-add summary { cursor: pointer; font-size: .875rem; padding: 4px 0; }
 .source-form { display: grid; gap: 8px; padding-top: 6px; }
 .source-form label { display: grid; gap: 2px; font-size: .875rem; }
-.source-form input {
+.source-form input, .source-form textarea {
   width: 100%; padding: 6px 9px; font: inherit; color: var(--fg);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg);
 }
 .source-form button { justify-self: start; }
+.source-form textarea { resize: vertical; }
+.concept-form { margin-block: 14px; }
+.concept-list { list-style: none; padding: 0; margin: 14px 0 0; }
+.concept-row {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start;
+  gap: 8px 16px; padding: 14px;
+}
+.concept-row p { margin: 3px 0 0; color: var(--fg-2); font-size: .875rem; overflow-wrap: anywhere; }
+.youtube-retrieval { margin-bottom: 14px; padding: 10px 14px; font-size: .875rem; }
+.youtube-retrieval summary { cursor: pointer; }
+.retrieval-content :is(ul, ol) { margin: 10px 0; padding-inline-start: 24px; }
+.retrieval-content li { margin-block: 6px; overflow-wrap: anywhere; }
+.retrieval-content li p { margin: 2px 0 0; }
 .source-profile-results { display: flex; flex-wrap: wrap; gap: 8px; }
 .source-profile-results:empty { display: none; }
 .source-profile-results .sources-note { width: 100%; margin: 0; }

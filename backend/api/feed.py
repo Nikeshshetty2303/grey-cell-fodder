@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from typing import Annotated, Literal
 from uuid import UUID
@@ -16,10 +17,12 @@ from pydantic import (
 )
 from starlette.concurrency import run_in_threadpool
 
-from ..config.domains import DEFAULT_DOMAIN, DomainProfile, load_domains
+from ..config.domains import DEFAULT_DOMAIN, DomainProfile, YouTubeConcepts, load_domains
 from ..model.content import ContentItem
 from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
+from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
 from ..pipeline.refresh import load_sources, refresh_feed
+from ..pipeline.youtube_discovery import plan_queries
 from ..sources.substack import (
     SubstackPublication,
     fetch_profile_publications,
@@ -28,7 +31,11 @@ from ..sources.substack import (
 from ..sources.tavily import tavily_api_key, tavily_search_enabled
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
-from ..storage.source_preferences import read_preferences, write_preferences
+from ..storage.source_preferences import (
+    advance_youtube_rotation,
+    read_preferences,
+    write_preferences,
+)
 
 router = APIRouter()
 
@@ -66,10 +73,16 @@ class ProviderSettings(BaseModel):
 class SourcePreferences(BaseModel):
     providers: dict[ManagedProvider, ProviderSettings] = Field(default_factory=dict)
     discover: bool = False
+    concepts: YouTubeConcepts | None = None
 
 
 class SavedSourcePreferences(SourcePreferences):
     revision: NonNegativeInt
+
+
+class EmptyDiscoveryRun(BaseModel):
+    items: list[ContentItem] = Field(default_factory=list)
+    youtube_discovery: YouTubeDiscovery
 
 
 @router.get("/domains", response_model=dict[str, DomainProfile])
@@ -180,6 +193,7 @@ def _saved_preferences(domain: str) -> SavedSourcePreferences:
     return SavedSourcePreferences(
         providers=_selected_preferences(preferences.providers),
         discover=preferences.discover,
+        concepts=preferences.concepts,
         revision=revision,
     )
 
@@ -211,6 +225,8 @@ def import_source_preferences(
 def update_source_preferences(
     preferences: SavedSourcePreferences, domain: str = DEFAULT_DOMAIN
 ) -> SavedSourcePreferences:
+    if "concepts" not in preferences.model_fields_set:
+        preferences.concepts = _saved_preferences(domain).concepts
     preferences.providers = _selected_preferences(preferences.providers)
     _validate_preferences(preferences)
     revision = write_preferences(
@@ -221,19 +237,41 @@ def update_source_preferences(
     return preferences.model_copy(update={"revision": revision})
 
 
+def _youtube_plan(
+    domain: str, profile: DomainProfile, sources: list[Source]
+) -> YouTubeSearch | None:
+    if not any(source.enabled and source.name == "youtube" for source in sources):
+        return None
+    load_dotenv()
+    if not os.getenv("YOUTUBE_API_KEY", "").strip():
+        return None
+    saved = _saved_preferences(domain).concepts
+    concepts = profile.youtube_concepts if saved is None else saved
+    if not any(concept.enabled for concept in concepts):
+        return None
+    return YouTubeSearch(plan_queries(concepts, advance_youtube_rotation(domain)))
+
+
 async def _collect_feed(
+    domain: str,
     profile: DomainProfile,
     settings: dict[ManagedProvider, ProviderSettings] | None,
     discover: bool,
-) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
+) -> tuple[list[ContentItem], dict[str, tuple[int, int]], YouTubeSearch | None]:
     configured = configure_sources(settings or {}, profile)
+    youtube = (
+        await run_in_threadpool(_youtube_plan, domain, profile, configured) if discover else None
+    )
     try:
-        return await refresh_feed(configured, profile.discovery, discover=discover)
+        items, coverage = await refresh_feed(
+            configured, profile.discovery, discover=discover, youtube_search=youtube
+        )
     except httpx.HTTPError:
         raise HTTPException(
             status_code=502,
             detail="Could not fetch content from a source.",
         ) from None
+    return items, coverage, youtube
 
 
 @router.post("/refresh", response_model=list[ContentItem])
@@ -243,9 +281,10 @@ async def refresh(
     settings: dict[ManagedProvider, ProviderSettings] | None = None,
     discover: bool | None = None,
     discover_ai: bool = False,
+    domain: str = DEFAULT_DOMAIN,
 ) -> list[ContentItem]:
-    items, coverage = await _collect_feed(
-        profile, settings, discover_ai if discover is None else discover
+    items, coverage, _ = await _collect_feed(
+        domain, profile, settings, discover_ai if discover is None else discover
     )
     if coverage:
         response.headers["X-Target-Coverage"] = json.dumps(coverage, separators=(",", ":"))
@@ -258,11 +297,18 @@ async def create_run(
     domain: str = DEFAULT_DOMAIN,
     settings: dict[ManagedProvider, ProviderSettings] | None = None,
     discover: bool = False,
-) -> SavedRun | None:
-    items, coverage = await _collect_feed(profile, settings, discover)
+) -> SavedRun | EmptyDiscoveryRun | None:
+    items, coverage, youtube = await _collect_feed(domain, profile, settings, discover)
+    evidence = None
+    if youtube is not None:
+        evidence = YouTubeDiscovery(**youtube.trace.model_dump(), candidates=youtube.candidates)
     if not items:
-        return None
-    return await run_in_threadpool(save_run, domain, discover, coverage, items)
+        return EmptyDiscoveryRun(youtube_discovery=evidence) if evidence else None
+    run = await run_in_threadpool(
+        save_run, domain, discover, coverage, items, youtube.trace if youtube else None
+    )
+    run.youtube_discovery = evidence
+    return run
 
 
 @router.get("/runs", dependencies=[Depends(domain_profile)])

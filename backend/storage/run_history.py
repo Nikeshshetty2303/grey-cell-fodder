@@ -6,6 +6,7 @@ from uuid import uuid4
 from pydantic import AwareDatetime, BaseModel, Field
 
 from ..model.content import ContentItem
+from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 
 RANKER_VERSION = "phase0-v1"
@@ -21,6 +22,7 @@ class SavedRun(BaseModel):
     discover: bool
     coverage: dict[str, tuple[int, int]]
     items: list[RunItem] = Field(default_factory=list)
+    youtube_discovery: YouTubeDiscovery | None = None
 
 
 def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, int]:
@@ -49,6 +51,7 @@ def save_run(
     discover: bool,
     coverage: dict[str, tuple[int, int]],
     items: list[ContentItem],
+    youtube_trace: YouTubeTrace | None = None,
 ) -> SavedRun:
     with database() as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -66,11 +69,28 @@ def save_run(
                 (previous,),
             )
         }
-        run = SavedRun(id=str(uuid4()), at=datetime.now(UTC), discover=discover, coverage=coverage)
+        run = SavedRun(
+            id=str(uuid4()),
+            at=datetime.now(UTC),
+            discover=discover,
+            coverage=coverage,
+            youtube_discovery=YouTubeDiscovery(**youtube_trace.model_dump())
+            if youtube_trace
+            else None,
+        )
         sequence = db.execute(
-            """INSERT INTO feed_runs (id, domain, at, discover, coverage, ranker_version)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (run.id, domain, run.at.isoformat(), discover, json.dumps(coverage), RANKER_VERSION),
+            """INSERT INTO feed_runs
+               (id, domain, at, discover, coverage, ranker_version, youtube_discovery)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                run.id,
+                domain,
+                run.at.isoformat(),
+                discover,
+                json.dumps(coverage),
+                RANKER_VERSION,
+                youtube_trace.model_dump_json() if youtube_trace else None,
+            ),
         ).lastrowid
         for position, item in enumerate(items):
             key = (item.provider, item.external_id)
@@ -88,7 +108,7 @@ def save_run(
 def list_runs(domain: str) -> list[SavedRun]:
     with database() as db:
         rows = db.execute(
-            """SELECT r.id, r.at, r.discover, r.coverage, v.content, ri.is_new
+            """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, v.content, ri.is_new
                FROM feed_runs r
                LEFT JOIN feed_run_items ri ON ri.run_sequence = r.sequence
                LEFT JOIN feed_item_versions v ON v.id = ri.version_id
@@ -100,11 +120,15 @@ def list_runs(domain: str) -> list[SavedRun]:
         for row in rows:
             run = runs.get(row["id"])
             if run is None:
+                trace = row["youtube_discovery"]
                 run = SavedRun(
                     id=row["id"],
                     at=datetime.fromisoformat(row["at"]),
                     discover=bool(row["discover"]),
                     coverage=json.loads(row["coverage"]),
+                    youtube_discovery=YouTubeDiscovery.model_validate_json(trace)
+                    if trace
+                    else None,
                 )
                 runs[run.id] = run
             if row["content"] is not None:

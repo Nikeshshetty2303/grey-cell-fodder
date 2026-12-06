@@ -5,11 +5,12 @@ import {
 } from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-  renderSavedFeed, updateSaveButton,
-} from "./render.js?v=bookmark-icon";
+  renderSavedFeed, updateSaveButton, renderYouTubeRetrieval,
+} from "./render.js?v=youtube-concepts";
 import { providerName, runTime, plural } from "./format.js";
-import { showSources, sourceSettings } from "./sources.js?v=tavily-discovery";
-import { selectSourcePreferences, setDiscovery } from "./source-preferences.js?v=sqlite-preferences";
+import { showSources, sourceSettings } from "./sources.js?v=youtube-concepts";
+import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
+import { showConcepts } from "./concepts.js?v=youtube-concepts";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,7 @@ const ui = {
   sources: $("view-sources"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
   discoveryProfile: $("discovery-profile"),
+  retrieval: $("youtube-retrieval"),
 };
 
 const state = {
@@ -38,6 +40,7 @@ const state = {
   running: false,
   historyBusy: false,
   preferencesReady: false,
+  emptyYouTubeSearch: null,
   timer: null,
 };
 
@@ -60,6 +63,7 @@ function paintEmptyState() {
 
 function paint() {
   const run = currentRun();
+  renderYouTubeRetrieval(ui.retrieval, state.emptyYouTubeSearch ?? run?.youtube_discovery);
   const theme = document.documentElement.dataset.theme;
   renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
   paintSaved();
@@ -210,6 +214,7 @@ function showStatus(text, kind = "info") {
 function openRun(id) {
   if (!id) return;
   state.viewId = id;
+  state.emptyYouTubeSearch = null;
   state.filter = "all";
   setMainState("done");
   showStatus("");
@@ -221,6 +226,7 @@ function openRun(id) {
 async function run() {
   if (ui.run.disabled) return;
   state.running = true;
+  state.emptyYouTubeSearch = null;
   ui.run.disabled = true;
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;
@@ -238,10 +244,13 @@ async function run() {
   try {
     const domain = state.domain;
     const discover = ui.discovery.checked;
+    if (discover) await waitForPreferences(domain);
     const result = await runRefresh(domain, sourceSettings(domain), discover);
     if (!result?.items.length) {
+      state.emptyYouTubeSearch = result?.youtube_discovery ?? null;
       showStatus("No items returned. Check which providers and targets are active in Sources.", "error");
       setMainState(hadRun ? "done" : "idle");
+      paint();
       return;
     }
     let saved = result;
@@ -284,6 +293,7 @@ function updateRunControl() {
 async function changeDomain(domain) {
   const request = ++historyRequest;
   state.domain = domain;
+  state.emptyYouTubeSearch = null;
   state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
   state.filter = "all";
@@ -366,7 +376,10 @@ function paintSources() {
   ui.settingsDomain.textContent = profile?.name ?? ui.domain.selectedOptions[0]?.text ?? "";
   const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
   const active = section.getAttribute("aria-controls");
-  if (active === "settings-sources") showSources(state.domain, profile?.discovery.queries);
+  if (active === "settings-sources") showSources(
+    state.domain, profile?.discovery.queries, profile?.youtube_concepts,
+  );
+  if (active === "settings-concepts") showConcepts(state.domain, profile?.youtube_concepts);
   if (active === "settings-discovery") paintDiscoveryProfile();
 }
 
@@ -427,6 +440,7 @@ ui.historyClear.addEventListener("click", async () => {
     if (!demoMode) await deleteRunHistory(state.domain);
     clearRuns(state.domain, demoMode);
     state.runs = [];
+    state.emptyYouTubeSearch = null;
     state.viewId = null;
     ui.historyStatus.textContent = "";
     setMainState("idle");

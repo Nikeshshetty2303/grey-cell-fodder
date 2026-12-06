@@ -1,5 +1,5 @@
 import { providerName } from "./format.js";
-import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=sqlite-preferences";
+import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=youtube-concepts";
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
@@ -351,13 +351,13 @@ function renderCard(source, domain, hasDiscovery) {
   return card;
 }
 
-export async function showSources(domain, queries = {}) {
+export async function showSources(domain, queries = {}, defaultConcepts = []) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
   sourceCards.replaceChildren();
   sourceStatus.textContent = "Loading sources…";
   try {
-    await loadPreferences(domain);
+    const setup = await loadPreferences(domain);
     if (!catalogs.has(domain)) {
       const response = await fetch(`/api/feed/sources?${new URLSearchParams({ domain })}`);
       if (!response.ok) throw new Error("Sources unavailable");
@@ -366,7 +366,9 @@ export async function showSources(domain, queries = {}) {
     }
     if (displayedDomain !== domain) return;
     sourceCards.replaceChildren(...catalogs.get(domain).map((source) => renderCard(
-      source, domain, Object.keys(queries[source.name] ?? {}).length > 0,
+      source, domain, source.name === "youtube"
+        ? (setup.concepts ?? defaultConcepts).some((concept) => concept.enabled)
+        : Object.keys(queries[source.name] ?? {}).length > 0,
     )));
     sourceStatus.textContent = "";
   } catch {

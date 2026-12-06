@@ -75,6 +75,13 @@ MIGRATIONS = (
         )""",
         "CREATE INDEX feed_feedback_by_version ON feed_feedback (version_id)",
     ),
+    (
+        "ALTER TABLE feed_runs ADD COLUMN youtube_discovery TEXT",
+        """CREATE TABLE youtube_search_rotation (
+            domain TEXT PRIMARY KEY,
+            position INTEGER NOT NULL
+        )""",
+    ),
 )
 
 

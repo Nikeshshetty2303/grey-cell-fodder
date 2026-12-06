@@ -72,6 +72,17 @@ export function setDiscovery(domain, enabled) {
   savePreferences(domain);
 }
 
+export function setConcepts(domain, concepts) {
+  domains.get(domain).setup.concepts = concepts;
+  savePreferences(domain);
+}
+
+export async function waitForPreferences(domain) {
+  const entry = domains.get(domain);
+  await entry.write;
+  if (entry.pending) throw new Error("Save your source settings before running Discover.");
+}
+
 export function savePreferences(domain) {
   const entry = domains.get(domain);
   if (demoMode) {
@@ -80,7 +91,7 @@ export function savePreferences(domain) {
     return;
   }
   entry.pending = structuredClone(entry.setup);
-  if (!entry.saving && !entry.conflict) flush(domain, entry);
+  if (!entry.saving && !entry.conflict) entry.write = flush(domain, entry);
 }
 
 async function flush(domain, entry) {
@@ -107,5 +118,5 @@ async function flush(domain, entry) {
 
 retry.addEventListener("click", () => {
   const entry = domains.get(activeDomain);
-  if (entry?.pending && !entry.saving && !entry.conflict) flush(activeDomain, entry);
+  if (entry?.pending && !entry.saving && !entry.conflict) entry.write = flush(activeDomain, entry);
 });

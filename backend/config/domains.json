@@ -2,6 +2,23 @@
   "ai-engineering": {
     "name": "AI Engineering",
     "targets": {},
+    "youtube_concepts": [
+      {
+        "name": "Model evaluation",
+        "phrases": ["LLM evaluation walkthrough", "LLM evaluation harness"],
+        "terms": ["model evaluation", "llm evaluation", "evals", "benchmark methodology"]
+      },
+      {
+        "name": "AI agents",
+        "phrases": ["AI agent implementation", "LLM agent tool calling"],
+        "terms": ["ai agents", "llm agents", "agentic", "tool calling", "tool use"]
+      },
+      {
+        "name": "Model inference",
+        "phrases": ["LLM inference optimization", "vLLM serving performance"],
+        "terms": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
+      }
+    ],
     "discovery": {
       "topics": {
         "Model evaluation": ["model evaluation", "llm evaluation", "evals", "benchmark", "benchmarks"],
@@ -11,9 +28,6 @@
       "queries": {
         "substack": {
           "AI engineering": "LLM evaluation, AI agents, and model inference"
-        },
-        "youtube": {
-          "AI engineering": "LLM evaluation|AI agents|LLM inference"
         },
         "hacker_news": {
           "AI engineering": "LLM",
