@@ -4,19 +4,19 @@
     "targets": {},
     "youtube_concepts": [
       {
-        "name": "Model evaluation",
-        "phrases": ["LLM evaluation walkthrough", "LLM evaluation harness"],
-        "terms": ["model evaluation", "llm evaluation", "evals", "benchmark methodology"]
+        "name": "Context Engineering",
+        "phrases": ["context engineering for AI agents", "context lakes and context management for LLMs"],
+        "terms": ["context lake", "context management", "context assembly", "context window", "context compaction", "agent memory", "context retrieval"]
       },
       {
-        "name": "AI agents",
-        "phrases": ["AI agent implementation", "LLM agent tool calling"],
-        "terms": ["ai agents", "llm agents", "agentic", "tool calling", "tool use"]
+        "name": "Harness Engineering",
+        "phrases": ["harness engineering for AI agents", "coding agent harness architecture walkthrough"],
+        "terms": ["agent harness", "coding agent harness", "tool orchestration", "execution sandbox", "feedback loops", "agent evaluation"]
       },
       {
-        "name": "Model inference",
-        "phrases": ["LLM inference optimization", "vLLM serving performance"],
-        "terms": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
+        "name": "LLM Releases",
+        "phrases": ["new LLM releases and model benchmarks", "new open-weight language model release and evaluation"],
+        "terms": ["model release", "model launch", "model card", "open-weight model", "release notes", "benchmark results"]
       }
     ],
     "discovery": {

@@ -21,6 +21,7 @@
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
+- [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 
