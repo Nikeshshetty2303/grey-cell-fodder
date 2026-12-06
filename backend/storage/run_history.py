@@ -10,6 +10,7 @@ from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 
 RANKER_VERSION = "phase0-v1"
+YOUTUBE_DISCOVERY_RANKER_VERSION = "phase0-youtube-native-v1"
 
 
 class RunItem(ContentItem):
@@ -34,8 +35,8 @@ def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, 
     item_id = db.execute(
         "SELECT id FROM feed_items WHERE provider = ? AND external_id = ?", key
     ).fetchone()[0]
-    # Keep the original display fields when an item changes between runs.
-    version = (item_id, item.model_dump_json())
+    # Keep archived display fields without retaining the live YouTube count snapshot.
+    version = (item_id, item.model_dump_json(exclude={"youtube_statistics"}))
     db.execute(
         "INSERT INTO feed_item_versions (item_id, content) VALUES (?, ?) ON CONFLICT DO NOTHING",
         version,
@@ -88,7 +89,7 @@ def save_run(
                 run.at.isoformat(),
                 discover,
                 json.dumps(coverage),
-                RANKER_VERSION,
+                YOUTUBE_DISCOVERY_RANKER_VERSION if youtube_trace else RANKER_VERSION,
                 youtube_trace.model_dump_json() if youtube_trace else None,
             ),
         ).lastrowid

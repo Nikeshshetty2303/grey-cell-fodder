@@ -11,10 +11,35 @@ from backend.main import app
 from backend.model.content import ContentItem
 from backend.model.sources import SourceTarget
 from backend.pipeline.refresh import FETCHERS
-from backend.sources.youtube import fetch_youtube
+from backend.sources.youtube import fetch_youtube, fetch_youtube_statistics
 
 
 class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
+    async def test_statistics_batch_limit_and_failed_batch(self) -> None:
+        requested: list[list[str]] = []
+
+        def respond(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.path, "/youtube/v3/videos")
+            self.assertEqual(request.url.params["part"], "statistics")
+            batch = request.url.params["id"].split(",")
+            requested.append(batch)
+            if len(requested) == 2:
+                return httpx.Response(403, json={})
+            return httpx.Response(
+                200,
+                json={"items": [{"id": "0", "statistics": {"viewCount": "123", "likeCount": "0"}}]},
+            )
+
+        ids = [str(i) for i in range(51)]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            result = await fetch_youtube_statistics(ids, client, "test-key")
+
+        self.assertEqual(requested, [ids[:50], ids[50:]])
+        self.assertEqual(list(result), ["0"])
+        self.assertEqual(
+            result["0"].model_dump(), {"view_count": 123, "like_count": 0, "comment_count": None}
+        )
+
     async def test_searches_once_for_recent_videos_ordered_by_views(self) -> None:
         requests: list[httpx.Request] = []
 

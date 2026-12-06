@@ -6,7 +6,7 @@ import {
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderSavedFeed, updateSaveButton, retrievalDetails,
-} from "./render.js?v=run-details";
+} from "./render.js?v=youtube-counts";
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";

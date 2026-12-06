@@ -22,6 +22,7 @@
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
 - [x] YouTube concept searches request YouTube's view-count order within the existing 30-day window
+- [x] YouTube discovery slots follow the search result order and live cards show raw YouTube counts
 - [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
 - [x] YouTube Discover reserves a 30/70 split for selected channels and discovery, with backfill
 - [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
@@ -50,8 +51,8 @@
 - The working prototype serves `backend.main:app` from the repo root. The `just` recipes
   use Python 3.12 with `requirements.txt` and `requirements-dev.txt`.
 - The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
-- YouTube's search order applies to candidate retrieval. The feed still uses its existing
-  recency and topic ranking to select and order items.
+- YouTube discovery takes one result from each concept query in turn. Raw counts are fetched
+  for the live feed and omitted from stored runs and bookmarks. See ADR 0018.
 - Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
 - `backend/config/domains.json` defines each domain's default targets and discovery profile.

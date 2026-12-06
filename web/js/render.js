@@ -60,12 +60,19 @@ function renderItem(it, options, position, showProvider = false) {
   const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
   const snippet = plainText(it.snippet);
+  const counts = [
+    [it.youtube_statistics?.view_count, "view"],
+    [it.youtube_statistics?.like_count, "like"],
+    [it.youtube_statistics?.comment_count, "comment"],
+  ].filter(([count]) => Number.isInteger(count)).map(([count, label]) =>
+    el("span", { text: `${count.toLocaleString()} ${count === 1 ? label : `${label}s`}` }));
   const meta = el("div", { class: "item-meta" },
     it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null,
     el("span", { text: timeAgo(it.published_at) }),
     el("span", { class: "tag", text: it.content_type }),
     showProvider ? el("span", { class: "tag", text: providerName(it.provider) }) : null,
     it.discovery_topic ? el("span", { class: "tag", text: `Discovered · ${it.discovery_topic}` }) : null,
+    ...counts,
   );
   const open = (event) => {
     if (event.currentTarget.getAttribute("href") === "#") {

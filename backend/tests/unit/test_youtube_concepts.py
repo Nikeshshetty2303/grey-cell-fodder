@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -11,7 +11,7 @@ from pydantic import HttpUrl
 
 from backend.config.domains import YouTubeConcept
 from backend.main import app
-from backend.model.content import ContentItem
+from backend.model.content import ContentItem, YouTubeStatistics
 from backend.model.sources import SourceTarget
 from backend.pipeline.ranking import select_provider_items
 from backend.pipeline.refresh import FETCHERS
@@ -70,12 +70,13 @@ class YouTubeConceptTest(TestCase):
         now = datetime.now(UTC)
 
         def item(video_id: str) -> ContentItem:
+            age = {"agents": 10, "inference": 5, "picked": 2}.get(video_id, 0)
             return ContentItem(
                 provider="youtube",
                 external_id=video_id,
                 title=f"Video {video_id}",
                 url=HttpUrl(f"https://www.youtube.com/watch?v={video_id}"),
-                published_at=now,
+                published_at=now - timedelta(days=age),
                 content_type="video",
             )
 
@@ -86,7 +87,7 @@ class YouTubeConceptTest(TestCase):
             searches.append(target.target)
             if target.target == "offline":
                 raise httpx.ConnectError("mock search failure")
-            return [item("picked"), item("shared"), item(target.target)]
+            return [item("picked"), item(target.target), item("shared")]
 
         concepts = [
             {"name": "A", "phrases": ["agents", "implementation"], "terms": ["tool calling"]},
@@ -99,7 +100,7 @@ class YouTubeConceptTest(TestCase):
             "hacker_news": {"enabled": False},
             "substack": {"enabled": False},
             "youtube": {
-                "display_limit": 2,
+                "display_limit": 3,
                 "custom": [{"id": str(uuid4()), "name": "Picked channel", "target": "@picked"}],
             },
         }
@@ -109,6 +110,10 @@ class YouTubeConceptTest(TestCase):
                 "os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.db"), "YOUTUBE_API_KEY": "test"}
             ),
             patch.dict(FETCHERS, {"youtube": fetch}),
+            patch(
+                "backend.pipeline.refresh.fetch_youtube_statistics",
+                return_value={"agents": YouTubeStatistics(view_count=150, like_count=0)},
+            ) as fetch_statistics,
             TestClient(app) as client,
         ):
             saved = client.put("/api/feed/preferences", json={"revision": 0, "concepts": concepts})
@@ -132,10 +137,29 @@ class YouTubeConceptTest(TestCase):
             self.assertEqual(overlap["concepts"], ["A", "B"])
             self.assertEqual(overlap["queries"], ["agents", "inference"])
             self.assertTrue(overlap["shown"])
-            self.assertEqual(len(run["items"]), 2)
+            self.assertEqual(len(run["items"]), 3)
+            self.assertEqual(
+                [entry["external_id"] for entry in run["items"] if entry["discovery_topic"]],
+                ["agents", "inference"],
+            )
+            fetch_statistics.assert_awaited_once()
+            self.assertCountEqual(
+                fetch_statistics.call_args.args[0], ["picked", "agents", "inference"]
+            )
+            agents = next(entry for entry in run["items"] if entry["external_id"] == "agents")
+            self.assertEqual(
+                agents["youtube_statistics"],
+                {"view_count": 150, "like_count": 0, "comment_count": None},
+            )
             selected = next(entry for entry in run["items"] if entry["external_id"] == "picked")
             self.assertIsNone(selected["discovery_topic"])
-            archived = client.get("/api/feed/runs").json()[0]["youtube_discovery"]
+            archive = client.get("/api/feed/runs").json()[0]
+            self.assertEqual(
+                [entry["external_id"] for entry in archive["items"]],
+                [entry["external_id"] for entry in run["items"]],
+            )
+            self.assertTrue(all(entry["youtube_statistics"] is None for entry in archive["items"]))
+            archived = archive["youtube_discovery"]
             self.assertEqual(archived["queries"], trace["queries"])
             self.assertEqual(archived["candidates"], [])
 

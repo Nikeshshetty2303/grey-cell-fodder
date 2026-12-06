@@ -18,8 +18,8 @@ from ..sources.arxiv import fetch_arxiv
 from ..sources.hacker_news import fetch_hacker_news
 from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
-from ..sources.youtube import fetch_youtube
-from .ranking import Candidate, rank_key, select_provider_items
+from ..sources.youtube import fetch_youtube, fetch_youtube_statistics
+from .ranking import Candidate, discovery_order, rank_key, select_provider_items
 from .youtube_discovery import collect_candidates
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.json"
@@ -160,7 +160,13 @@ async def refresh_feed(
                 )
                 discovered = [(item, evidence.concepts[0]) for item, evidence in found.values()]
                 results, coverage = select_provider_items(
-                    usual, discovered, profile.topics, now, source.display_limit, selected_share=30
+                    usual,
+                    discovered,
+                    profile.topics,
+                    now,
+                    source.display_limit,
+                    selected_share=30,
+                    preserve_discovery_order=True,
                 )
                 selected_ids = {item.external_id for _, items in usual for item in items}
                 shown_ids = {candidate.item.external_id for candidate in results}
@@ -178,13 +184,31 @@ async def refresh_feed(
             )
 
         batches = await asyncio.gather(*(select(source) for source in enabled))
+        ranked = sorted(
+            (candidate for batch, _ in batches for candidate in batch), key=rank_key, reverse=True
+        )
+        # Retain mixed-feed slots and order the YouTube discoveries within their own slots.
+        native = iter(
+            sorted(
+                (candidate for candidate in ranked if candidate.discovery_position is not None),
+                key=discovery_order,
+            )
+        )
+        items = [
+            (next(native) if candidate.discovery_position is not None else candidate).item
+            for candidate in ranked
+        ]
+        api_key = os.getenv("YOUTUBE_API_KEY")
+        if api_key:
+            video_ids = [item.external_id for item in items if item.provider == "youtube"]
+            statistics = await fetch_youtube_statistics(video_ids, client, api_key)
+            for item in items:
+                if item.provider == "youtube":
+                    item.youtube_statistics = statistics.get(item.external_id)
 
     coverage: dict[str, tuple[int, int]] = {
         source.name: (represented, total)
         for source, (_, (represented, total)) in zip(enabled, batches, strict=True)
         if represented < total
     }
-    ranked = sorted(
-        (candidate for batch, _ in batches for candidate in batch), key=rank_key, reverse=True
-    )
-    return [candidate.item for candidate in ranked], coverage
+    return items, coverage

@@ -68,8 +68,11 @@ async def collect_candidates(
 
     batches = await asyncio.gather(*(fetch(query) for query in plan.trace.queries))
     candidates: dict[str, tuple[ContentItem, YouTubeCandidate]] = {}
-    for query, items in zip(plan.trace.queries, batches, strict=True):
-        for item in items:
+    # Every search supplies its own ordering. Give each query a turn at each result position.
+    for results_at_position in zip_longest(*batches):
+        for query, item in zip(plan.trace.queries, results_at_position, strict=True):
+            if item is None:
+                continue
             if item.external_id not in candidates:
                 candidates[item.external_id] = (
                     item,

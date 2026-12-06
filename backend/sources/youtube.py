@@ -1,14 +1,55 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from typing import Any
 
 import httpx
-from pydantic import HttpUrl
+from pydantic import HttpUrl, ValidationError
 
-from ..model.content import ContentItem
+from ..model.content import ContentItem, YouTubeStatistics
 from ..model.sources import SourceTarget
 
 API_URL = "https://www.googleapis.com/youtube/v3"
+logger = logging.getLogger(__name__)
+
+
+async def fetch_youtube_statistics(
+    video_ids: list[str], client: httpx.AsyncClient, api_key: str
+) -> dict[str, YouTubeStatistics]:
+    statistics: dict[str, YouTubeStatistics] = {}
+    for offset in range(0, len(video_ids), 50):
+        try:
+            response = await client.get(
+                f"{API_URL}/videos",
+                params={
+                    "part": "statistics",
+                    "id": ",".join(video_ids[offset : offset + 50]),
+                    "key": api_key,
+                },
+            )
+            response.raise_for_status()
+            entries = response.json()["items"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            logger.warning("Could not retrieve a batch of YouTube video statistics.")
+            continue
+
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+                continue
+            counts = entry.get("statistics")
+            if not isinstance(counts, dict):
+                continue
+            try:
+                statistics[entry["id"]] = YouTubeStatistics(
+                    view_count=counts.get("viewCount"),
+                    like_count=counts.get("likeCount"),
+                    comment_count=counts.get("commentCount"),
+                )
+            except ValidationError:
+                logger.warning("Could not read statistics for a YouTube video.")
+    return statistics
 
 
 def _video_item(video_id: str, published_at: str, snippet: dict[str, Any]) -> ContentItem:

@@ -22,6 +22,7 @@ class Candidate:
     targets: set[str] = field(default_factory=set)
     discovery_topic: str | None = None
     score: float = 0.0
+    discovery_position: int | None = None
 
 
 def select_provider_items(
@@ -32,6 +33,7 @@ def select_provider_items(
     limit: int | None,
     *,
     selected_share: int | None = None,
+    preserve_discovery_order: bool = False,
 ) -> tuple[list[Candidate], tuple[int, int]]:
     candidates: list[Candidate] = []
 
@@ -60,7 +62,9 @@ def select_provider_items(
     for item, topic in discoveries:
         add(item, None, topic)
 
-    for candidate in candidates:
+    for position, candidate in enumerate(candidates):
+        if preserve_discovery_order and not candidate.targets:
+            candidate.discovery_position = position
         item = candidate.item
         title_matches = matching_topics(item.title, topics)
         snippet_matches = matching_topics(item.snippet or "", topics)
@@ -108,7 +112,10 @@ def select_provider_items(
             if candidate.targets and index not in selected
         ]
         selected.update(remaining_selected[: selected_budget - len(selected)])
-        discovery = [index for index, candidate in enumerate(candidates) if not candidate.targets]
+        discovery = sorted(
+            (index for index, candidate in enumerate(candidates) if not candidate.targets),
+            key=lambda index: discovery_order(candidates[index]),
+        )
         selected.update(discovery[: limit - selected_budget])
     return (
         [candidate for index, candidate in enumerate(candidates) if index in selected],
@@ -118,3 +125,7 @@ def select_provider_items(
 
 def rank_key(candidate: Candidate) -> tuple[float, datetime]:
     return candidate.score, candidate.item.published_at
+
+
+def discovery_order(candidate: Candidate) -> int:
+    return candidate.discovery_position if candidate.discovery_position is not None else 0
