@@ -2,12 +2,13 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
+from pydantic import ValidationError
 
 from ..config.domains import DEFAULT_DOMAIN, DiscoveryConfig, DomainProfile, load_domains
 from ..model.content import ContentItem
@@ -15,8 +16,9 @@ from ..model.sources import Source, SourceTarget
 from ..sources.arxiv import fetch_arxiv
 from ..sources.hacker_news import fetch_hacker_news
 from ..sources.substack import fetch_substack
+from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
 from ..sources.youtube import fetch_youtube
-from .ranking import Candidate, matching_topics, rank_key, select_provider_items
+from .ranking import Candidate, rank_key, select_provider_items
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.json"
 logger = logging.getLogger(__name__)
@@ -76,10 +78,20 @@ async def _fetch_saved_targets(
 async def _fetch_discovery(
     source: Source,
     searches: dict[str, str],
-    publications: Sequence[SourceTarget],
-    topics: dict[str, list[str]],
     client: httpx.AsyncClient,
+    now: datetime,
 ) -> list[tuple[ContentItem, str]]:
+    if source.name == "substack":
+        key = tavily_api_key() if tavily_search_enabled() else None
+        if not searches or not key:
+            return []
+        topic, query = next(iter(searches.items()))
+        try:
+            items = await search_substack(query, client, key, now)
+        except (httpx.HTTPError, ValidationError):
+            logger.warning("Public Substack discovery failed. Continuing with selected sources.")
+            return []
+        return [(item, topic) for item in items]
     if source.name == "youtube" and searches:
         if not os.getenv("YOUTUBE_API_KEY"):
             logger.warning("Skipping YouTube discovery because YOUTUBE_API_KEY is not set.")
@@ -96,14 +108,6 @@ async def _fetch_discovery(
         )
         for topic, query in searches.items()
     ]
-    if source.name == "substack":
-        seen_feeds = {target.target for target in source.targets if target.enabled}
-        for publication in publications:
-            if publication.enabled and publication.target not in seen_feeds:
-                targets.append(
-                    publication.model_copy(update={"fetch_limit": DISCOVERY_FETCH_LIMIT})
-                )
-                seen_feeds.add(publication.target)
 
     async def fetch(target: SourceTarget) -> list[tuple[ContentItem, str]]:
         try:
@@ -111,12 +115,6 @@ async def _fetch_discovery(
         except httpx.HTTPError:
             logger.warning("Discovery fetch failed for %s: %s", source.name, target.name)
             return []
-        if target.kind == "feed" and topics:
-            items = [
-                item
-                for item in items
-                if matching_topics(f"{item.title} {item.snippet or ''}", topics)
-            ]
         return [(item, target.name) for item in items]
 
     batches = await asyncio.gather(*(fetch(target) for target in targets))
@@ -128,7 +126,6 @@ async def refresh_feed(
     profile: DiscoveryConfig,
     *,
     discover: bool = False,
-    substack_publications: Sequence[SourceTarget] = (),
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     load_dotenv()
     queries = (
@@ -136,16 +133,13 @@ async def refresh_feed(
         if discover
         else {}
     )
-    discovery_feeds = substack_publications if discover else ()
+    if "substack" in queries and (not tavily_search_enabled() or not tavily_api_key()):
+        queries.pop("substack")
     enabled = [
         source
         for source in sources
         if source.enabled
-        and (
-            source.name in queries
-            or (source.name == "substack" and discovery_feeds)
-            or any(target.enabled for target in source.targets)
-        )
+        and (source.name in queries or any(target.enabled for target in source.targets))
     ]
     now = datetime.now(UTC)
 
@@ -158,9 +152,7 @@ async def refresh_feed(
         async def select(source: Source) -> tuple[list[Candidate], tuple[int, int]]:
             usual, discoveries = await asyncio.gather(
                 _fetch_saved_targets(source, client),
-                _fetch_discovery(
-                    source, queries.get(source.name, {}), discovery_feeds, profile.topics, client
-                ),
+                _fetch_discovery(source, queries.get(source.name, {}), client, now),
             )
             return select_provider_items(
                 usual, discoveries, profile.topics, now, source.display_limit

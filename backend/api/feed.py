@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
+from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import (
     BaseModel,
@@ -24,6 +25,7 @@ from ..sources.substack import (
     fetch_profile_publications,
     publication_feed_url,
 )
+from ..sources.tavily import tavily_api_key, tavily_search_enabled
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
 from ..storage.source_preferences import read_preferences, write_preferences
@@ -50,7 +52,7 @@ class ProviderSettings(BaseModel):
     enabled: bool | None = None
     display_limit: PositiveInt | None = None
     defaults: dict[str, bool] = Field(default_factory=dict)
-    custom: list[CustomTarget] = Field(default_factory=list, max_length=25)
+    custom: list[CustomTarget] = Field(default_factory=list, max_length=50)
     discovery: list[CustomTarget] = Field(default_factory=list, max_length=25)
 
     @field_validator("custom", "discovery")
@@ -72,7 +74,12 @@ class SavedSourcePreferences(SourcePreferences):
 
 @router.get("/domains", response_model=dict[str, DomainProfile])
 def domains() -> dict[str, DomainProfile]:
-    return load_domains()
+    load_dotenv()
+    profiles = load_domains()
+    if not (tavily_search_enabled() and tavily_api_key()):
+        for profile in profiles.values():
+            profile.discovery.queries.pop("substack", None)
+    return profiles
 
 
 @router.get("/substack/publications", response_model=list[SubstackPublication])
@@ -118,12 +125,42 @@ def _custom_target(provider: str, custom: CustomTarget) -> SourceTarget:
     )
 
 
+def _selected_preferences(
+    settings: dict[ManagedProvider, ProviderSettings],
+) -> dict[ManagedProvider, ProviderSettings]:
+    substack = settings.get("substack")
+    if substack and substack.discovery:
+        custom = list(substack.custom)
+        ids = {target.id for target in custom}
+        feeds = {_custom_target("substack", target).target for target in custom}
+        # A publication already in Sources keeps its existing activation and identity.
+        for target in substack.discovery:
+            feed = _custom_target("substack", target).target
+            if target.id not in ids and feed not in feeds:
+                custom.append(target)
+                ids.add(target.id)
+                feeds.add(feed)
+        if len(custom) > 50:
+            raise HTTPException(422, "Substack can have up to 50 selected publications.")
+        merged = substack.model_copy(update={"custom": custom, "discovery": []})
+        return {**settings, "substack": merged}
+    return settings
+
+
+def _validate_target_limits(provider: str, preferences: ProviderSettings) -> None:
+    if provider != "substack" and len(preferences.custom) > 25:
+        raise HTTPException(422, "A provider can have up to 25 added targets.")
+    if preferences.discovery and provider != "substack":
+        raise HTTPException(422, "Discovery publications are available for Substack only.")
+
+
 def configure_sources(
     settings: dict[ManagedProvider, ProviderSettings], profile: DomainProfile | None = None
 ) -> list[Source]:
     configured = load_sources(profile)
     by_provider = {source.name: source for source in configured}
-    for provider, preferences in settings.items():
+    for provider, preferences in _selected_preferences(settings).items():
+        _validate_target_limits(provider, preferences)
         source = by_provider.get(provider)
         if source is None:
             continue
@@ -140,13 +177,16 @@ def configure_sources(
 def _saved_preferences(domain: str) -> SavedSourcePreferences:
     revision, settings = read_preferences(domain)
     preferences = SourcePreferences.model_validate_json(settings)
-    return SavedSourcePreferences(**preferences.model_dump(), revision=revision)
+    return SavedSourcePreferences(
+        providers=_selected_preferences(preferences.providers),
+        discover=preferences.discover,
+        revision=revision,
+    )
 
 
 def _validate_preferences(preferences: SourcePreferences) -> None:
     for provider, settings in preferences.providers.items():
-        if settings.discovery and provider != "substack":
-            raise HTTPException(422, "Discovery publications are available for Substack only.")
+        _validate_target_limits(provider, settings)
         for target in (*settings.custom, *settings.discovery):
             _custom_target(provider, target)
 
@@ -161,6 +201,7 @@ def import_source_preferences(
     preferences: SourcePreferences, domain: str = DEFAULT_DOMAIN
 ) -> SavedSourcePreferences:
     if not _saved_preferences(domain).revision:
+        preferences.providers = _selected_preferences(preferences.providers)
         _validate_preferences(preferences)
         write_preferences(domain, preferences.model_dump_json(), 0)
     return _saved_preferences(domain)
@@ -170,6 +211,7 @@ def import_source_preferences(
 def update_source_preferences(
     preferences: SavedSourcePreferences, domain: str = DEFAULT_DOMAIN
 ) -> SavedSourcePreferences:
+    preferences.providers = _selected_preferences(preferences.providers)
     _validate_preferences(preferences)
     revision = write_preferences(
         domain, preferences.model_dump_json(exclude={"revision"}), preferences.revision
@@ -185,16 +227,8 @@ async def _collect_feed(
     discover: bool,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     configured = configure_sources(settings or {}, profile)
-    substack = (settings or {}).get("substack")
-    publications = (
-        [_custom_target("substack", custom) for custom in substack.discovery if custom.enabled]
-        if discover and substack and substack.enabled is not False
-        else []
-    )
     try:
-        return await refresh_feed(
-            configured, profile.discovery, discover=discover, substack_publications=publications
-        )
+        return await refresh_feed(configured, profile.discovery, discover=discover)
     except httpx.HTTPError:
         raise HTTPException(
             status_code=502,

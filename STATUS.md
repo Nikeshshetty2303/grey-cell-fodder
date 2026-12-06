@@ -12,7 +12,7 @@
 - [x] On-demand refresh prototype for YouTube, arXiv, Substack, and Hacker News
 - [x] Manage sources panel with provider and target switches, session targets, and browser-saved targets
 - [x] One provider limit for saved and discovered items, with saved-target coverage where slots allow
-- [x] Opt-in discovery across Hacker News, arXiv, and YouTube searches and curated Substack feeds
+- [x] Opt-in discovery across Hacker News, arXiv, YouTube, and public Substack searches
 - [x] Monochrome reading layout with Feed, Sources, and Run history, ambient neural animation, and muted provider and state accents
 - [x] Domain selector and Sources settings for domain-specific targets, limits, and discovery
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
@@ -45,6 +45,7 @@
 - The working prototype serves `backend.main:app` from the repo root. The `just` recipes
   use Python 3.12 with `requirements.txt` and `requirements-dev.txt`.
 - The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
+- Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
 - `backend/config/domains.json` defines each domain's default targets and discovery profile.
 - Run history, source settings, saved items, and feedback use `backend/data/feed.sqlite3`.

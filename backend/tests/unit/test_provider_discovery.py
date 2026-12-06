@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import httpx
@@ -53,25 +53,37 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
 
 
 class SubstackDiscoveryTest(TestCase):
-    def test_discovery_pool_is_opt_in_and_shares_the_provider_limit(self) -> None:
+    def test_public_search_is_opt_in_and_shares_the_provider_limit(self) -> None:
         calls: list[str] = []
+        now = datetime.now(UTC)
+        saved = ContentItem(
+            provider="substack",
+            external_id="rss-guid",
+            content_type="article",
+            title="Saved",
+            url=HttpUrl("https://saved.substack.com/p/example?utm_source=rss"),
+            published_at=now,
+        )
+        duplicate = saved.model_copy(
+            update={
+                "external_id": "tavily-url",
+                "url": HttpUrl("https://saved.substack.com/p/example"),
+            }
+        )
+        public = saved.model_copy(
+            update={
+                "external_id": "public",
+                "title": "Model evaluation",
+                "url": HttpUrl("https://discovery.substack.com/p/example"),
+            }
+        )
+        extra = public.model_copy(
+            update={"external_id": "extra", "url": HttpUrl("https://another.substack.com/p/extra")}
+        )
 
         async def fetch(target: SourceTarget, client: httpx.AsyncClient) -> list[ContentItem]:
             calls.append(target.target)
-            titles = (
-                ["Model evaluation", "Other news"] if "discovery" in target.target else ["Saved"]
-            )
-            return [
-                ContentItem(
-                    provider="substack",
-                    external_id=title,
-                    content_type="article",
-                    title=title,
-                    url=HttpUrl(f"https://example.com/{title.replace(' ', '-')}"),
-                    published_at=datetime.now(UTC),
-                )
-                for title in titles
-            ]
+            return [saved]
 
         def publication(slug: str) -> dict[str, str]:
             return {"id": str(uuid4()), "name": slug, "target": f"https://{slug}.substack.com"}
@@ -79,7 +91,6 @@ class SubstackDiscoveryTest(TestCase):
         substack_settings = {
             "display_limit": 2,
             "custom": [publication("saved")],
-            "discovery": [publication("discovery"), publication("saved")],
         }
         settings = {
             "youtube": {"enabled": False},
@@ -87,27 +98,49 @@ class SubstackDiscoveryTest(TestCase):
             "arxiv": {"enabled": False},
             "substack": substack_settings,
         }
-        with TestClient(app) as client, patch.dict(FETCHERS, {"substack": fetch}):
-            off = client.post("/api/feed/refresh", json=settings)
+        search = AsyncMock(return_value=[duplicate, public, extra])
+        env = {"TAVILY_SEARCH_ENABLED": "false", "TAVILY_API_KEY": "mock-token"}
+        with (
+            TestClient(app) as client,
+            patch.dict(FETCHERS, {"substack": fetch}),
+            patch("backend.pipeline.refresh.search_substack", search),
+            patch.dict("os.environ", env),
+        ):
+            off = client.post("/api/feed/refresh?discover=true", json=settings)
             self.assertEqual(off.status_code, 200)
             self.assertEqual([item["title"] for item in off.json()], ["Saved"])
             self.assertEqual(calls, ["https://saved.substack.com/feed"])
+            search.assert_not_awaited()
+            profile = client.get("/api/feed/domains").json()["ai-engineering"]
+            self.assertNotIn("substack", profile["discovery"]["queries"])
             calls.clear()
 
-            on = client.post("/api/feed/refresh?discover=true", json=settings)
-            self.assertEqual(on.status_code, 200)
-            self.assertEqual(len(on.json()), 2)
-            self.assertEqual(
-                {item["title"]: item["discovery_topic"] for item in on.json()},
-                {"Saved": None, "Model evaluation": "Model evaluation"},
-            )
-            self.assertCountEqual(
-                calls, ["https://saved.substack.com/feed", "https://discovery.substack.com/feed"]
-            )
+            with patch.dict("os.environ", {"TAVILY_SEARCH_ENABLED": "true"}):
+                client.post("/api/feed/refresh?discover=false", json=settings)
+                search.assert_not_awaited()
+                calls.clear()
+                on = client.post("/api/feed/refresh?discover=true", json=settings)
+                self.assertEqual(on.status_code, 200)
+                self.assertEqual(len(on.json()), 2)
+                self.assertEqual(
+                    {item["title"]: item["discovery_topic"] for item in on.json()},
+                    {"Saved": None, "Model evaluation": "Model evaluation"},
+                )
+                self.assertEqual(calls, ["https://saved.substack.com/feed"])
+                search.assert_awaited_once()
 
-            substack_settings["enabled"] = False
-            calls.clear()
-            self.assertEqual(
-                client.post("/api/feed/refresh?discover=true", json=settings).json(), []
-            )
-            self.assertEqual(calls, [])
+                empty_sources = {**settings, "substack": {"display_limit": 1}}
+                discovered = client.post("/api/feed/refresh?discover=true", json=empty_sources)
+                self.assertEqual(len(discovered.json()), 1)
+                search.side_effect = httpx.ConnectError("offline")
+                fallback = client.post("/api/feed/refresh?discover=true", json=settings)
+                self.assertEqual([item["title"] for item in fallback.json()], ["Saved"])
+
+                substack_settings["enabled"] = False
+                calls.clear()
+                search.reset_mock()
+                self.assertEqual(
+                    client.post("/api/feed/refresh?discover=true", json=settings).json(), []
+                )
+                self.assertEqual(calls, [])
+                search.assert_not_awaited()

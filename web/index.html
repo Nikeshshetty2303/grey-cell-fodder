@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=bookmark-icon">
+  <link rel="stylesheet" href="styles.css?v=tavily-discovery">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -130,9 +130,7 @@
               Enable discovery for this domain
             </label>
             <div id="discovery-profile"></div>
-            <p class="sources-note">Add Substack publications for Discover to check for posts about this domain. They use the same Substack limit as saved targets.</p>
-            <p id="discovery-status" class="sources-note" role="status"></p>
-            <div class="source-cards" id="discovery-cards"></div>
+            <p id="substack-discovery-note" class="sources-note"></p>
           </section>
           <section id="settings-storage" aria-label="Storage" hidden>
             <dl class="settings-details">
@@ -182,7 +180,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=bookmark-icon"></script>
+  <script type="module" src="js/app.js?v=tavily-discovery"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

@@ -9,6 +9,9 @@
         "Model inference": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
       },
       "queries": {
+        "substack": {
+          "AI engineering": "LLM evaluation, AI agents, and model inference"
+        },
         "youtube": {
           "AI engineering": "LLM evaluation|AI agents|LLM inference"
         },

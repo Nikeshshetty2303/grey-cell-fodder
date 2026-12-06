@@ -8,7 +8,7 @@ import {
   renderSavedFeed, updateSaveButton,
 } from "./render.js?v=bookmark-icon";
 import { providerName, runTime, plural } from "./format.js";
-import { showSources, sourceSettings } from "./sources.js?v=sqlite-preferences";
+import { showSources, sourceSettings } from "./sources.js?v=tavily-discovery";
 import { selectSourcePreferences, setDiscovery } from "./source-preferences.js?v=sqlite-preferences";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 
@@ -333,6 +333,9 @@ async function changeDomain(domain) {
 
 function paintDiscoveryProfile() {
   const config = domains[state.domain]?.discovery;
+  $("substack-discovery-note").textContent = config?.queries.substack
+    ? "Discover searches recent public Substack posts. Manage publications you follow in Sources & limits."
+    : "Substack uses the publications you select in Sources & limits. Public search is unavailable.";
   ui.discoveryProfile.replaceChildren();
   const summary = document.createElement("p");
   summary.className = "sources-note";
@@ -364,10 +367,7 @@ function paintSources() {
   const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
   const active = section.getAttribute("aria-controls");
   if (active === "settings-sources") showSources(state.domain, profile?.discovery.queries);
-  if (active === "settings-discovery") {
-    paintDiscoveryProfile();
-    showSources(state.domain, profile?.discovery.queries, true);
-  }
+  if (active === "settings-discovery") paintDiscoveryProfile();
 }
 
 function navigate(focusHeading = false) {

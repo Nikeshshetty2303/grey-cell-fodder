@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -9,11 +10,49 @@ from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.storage.db import RUN_HISTORY_SCHEMA
+from backend.storage.source_preferences import write_preferences
 
 PREFERENCES = "/api/feed/preferences"
 
 
 class SourcePreferencesTest(TestCase):
+    def test_substack_lists_merge_without_reactivating_duplicates(self) -> None:
+        selected = {
+            "id": "18b8ee59-8d5a-4666-929e-58d635c0dd5f",
+            "name": "Selected",
+            "target": "https://example.substack.com/feed",
+            "enabled": False,
+        }
+        duplicate = {
+            "id": "6d1299b3-c6a3-45d6-883f-17f52d5c8316",
+            "name": "Duplicate discovery feed",
+            "target": "https://example.substack.com",
+        }
+        old_discovery = {
+            "id": "91f75f03-e9d9-4c6f-babb-3001067813c3",
+            "name": "Previously selected for discovery",
+            "target": "https://another.substack.com",
+        }
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            old_settings = {
+                "providers": {
+                    "substack": {"custom": [selected], "discovery": [duplicate, old_discovery]}
+                }
+            }
+            write_preferences("ai-engineering", json.dumps(old_settings), 0)
+            setup = client.get(PREFERENCES).json()
+            substack = setup["providers"]["substack"]
+            self.assertEqual(setup["revision"], 1)
+            self.assertEqual(substack["discovery"], [])
+            self.assertEqual(
+                [(item["id"], item["enabled"]) for item in substack["custom"]],
+                [(selected["id"], False), (old_discovery["id"], True)],
+            )
+
     def test_import_and_update_reopen_without_overwriting_or_losing_run_history(self) -> None:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "feed.sqlite3"
@@ -53,6 +92,9 @@ class SourcePreferencesTest(TestCase):
                     self.assertEqual(imported.status_code, 200, imported.text)
                     initial = imported.json()
                     self.assertEqual(initial["revision"], 1)
+                    substack = initial["providers"]["substack"]
+                    self.assertEqual(substack["custom"][0]["name"], "Newsletter")
+                    self.assertEqual(substack["discovery"], [])
                     self.assertEqual(client.get("/api/feed/runs").json()[0]["id"], "older-run")
                     repeated = client.post(f"{PREFERENCES}/import", json={"discover": False})
                     self.assertEqual(repeated.json(), initial)

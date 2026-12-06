@@ -3,8 +3,6 @@ import { loadPreferences, preferencesFor, savePreferences } from "./source-prefe
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
-const discoveryCards = document.querySelector("#discovery-cards");
-const discoveryStatus = document.querySelector("#discovery-status");
 const template = document.querySelector("#source-card");
 const fields = {
   youtube: ["Channel handle", "@AndrejKarpathy", "@[^\\s/@?#]+"],
@@ -20,7 +18,6 @@ const icons = {
 };
 
 const draftsByDomain = new Map();
-const discoveryDraftsByDomain = new Map();
 const catalogs = new Map();
 let displayedDomain;
 
@@ -29,14 +26,11 @@ export function sourceSettings(domain) {
   const drafts = draftsByDomain.get(domain) ?? {};
   return Object.fromEntries(
     [...new Set([...Object.keys(preferences), ...Object.keys(drafts)])].map((provider) => {
-      const { enabled, display_limit, defaults, custom = [], discovery = [] } = preferences[provider] ?? {};
+      const { enabled, display_limit, defaults, custom = [] } = preferences[provider] ?? {};
       const serialize = ({ id, name, target, enabled }) => ({ id, name, target, enabled });
       return [provider, {
         enabled, display_limit, defaults,
         custom: [...custom, ...(drafts[provider] ?? [])].map(serialize),
-        discovery: provider === "substack"
-          ? [...discovery, ...(discoveryDraftsByDomain.get(domain) ?? [])].map(serialize)
-          : undefined,
       }];
     }),
   );
@@ -126,15 +120,13 @@ function icon(provider) {
   return svg;
 }
 
-function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
+function renderCard(source, domain, hasDiscovery) {
   const provider = source.name;
-  const name = discoveryOnly ? "Substack discovery publications" : providerName(provider);
-  const status = discoveryOnly ? discoveryStatus : sourceStatus;
+  const name = providerName(provider);
+  const status = sourceStatus;
   const settings = preferencesFor(domain)[provider] ??= { defaults: {}, custom: [] };
-  const saved = discoveryOnly ? (settings.discovery ??= []) : settings.custom;
-  const temporary = discoveryOnly
-    ? discoveryDraftsByDomain.get(domain)
-    : (draftsByDomain.get(domain)[provider] ??= []);
+  const saved = settings.custom;
+  const temporary = draftsByDomain.get(domain)[provider] ??= [];
   const card = template.content.firstElementChild.cloneNode(true);
   const header = card.querySelector(".source-expand");
   const body = card.querySelector(".source-body");
@@ -146,7 +138,7 @@ function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
   const targetInput = form.elements.namedItem("target");
   const isSubstack = provider === "substack";
   const [label, placeholder, pattern] = fields[provider];
-  body.id = discoveryOnly ? "discovery-substack" : `source-${provider}`;
+  body.id = `source-${provider}`;
   header.setAttribute("aria-controls", body.id);
   header.querySelector("strong").textContent = name;
   card.querySelector(".source-icon").append(icon(provider));
@@ -184,30 +176,25 @@ function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
   toggle.checked = settings.enabled ?? source.enabled;
   const limitNote = node("p", "sources-note source-coverage-note");
   limitNote.setAttribute("role", "status");
-  if (discoveryOnly) {
-    toggle.remove();
-    header.setAttribute("aria-expanded", "true");
-    body.hidden = false;
+  if (isSubstack) {
     card.querySelector(".source-add summary").textContent = "Add publication";
-  } else {
-    body.prepend(limitControl("Items per run", name, settings.display_limit ?? source.display_limit ?? 10, (value) => {
-      settings.display_limit = value;
-      persist(domain, status);
-      updateCount();
-    }, status), limitNote);
   }
+  body.prepend(limitControl("Items per run", name, settings.display_limit ?? source.display_limit ?? 10, (value) => {
+    settings.display_limit = value;
+    persist(domain, status);
+    updateCount();
+  }, status), limitNote);
 
   function updateCount() {
     const active = list.querySelectorAll("input:checked").length;
     const total = list.children.length;
     const targetSummary = total
       ? `${active} of ${total} active`
-      : (discoveryOnly ? "No publications" : "No saved targets");
+      : (isSubstack ? "No publications" : "No saved targets");
     count.textContent = toggle.checked
-      ? (!total && hasDiscovery && !discoveryOnly ? "Discovery only" : targetSummary)
-      : (discoveryOnly ? "Provider off" : "Off");
+      ? (!total && hasDiscovery ? "Discovery only" : targetSummary)
+      : "Off";
     card.classList.toggle("source-inactive", !toggle.checked);
-    if (discoveryOnly) return;
     const limit = settings.display_limit ?? source.display_limit ?? 10;
     limitNote.hidden = !toggle.checked || active <= limit;
     limitNote.textContent = `${active} active targets share ${limit} result slots. Some targets may be left out.`;
@@ -257,7 +244,7 @@ function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
   }
 
   for (const [targets, kind] of [
-    [discoveryOnly ? [] : source.targets, "Default"], [saved, "Saved"], [temporary, "This session"],
+    [source.targets, "Default"], [saved, "Saved"], [temporary, "This session"],
   ]) {
     for (const target of targets) addRow(target, kind);
   }
@@ -266,16 +253,15 @@ function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
     body.hidden = !body.hidden;
     header.setAttribute("aria-expanded", String(!body.hidden));
   });
-  if (!discoveryOnly) {
-    toggle.addEventListener("change", () => {
-      settings.enabled = toggle.checked;
-      persist(domain, status);
-      updateCount();
-    });
-  }
+  toggle.addEventListener("change", () => {
+    settings.enabled = toggle.checked;
+    persist(domain, status);
+    updateCount();
+  });
   function addTarget(name, target) {
-    if (saved.length + temporary.length >= 25) {
-      status.textContent = "This list can have up to 25 added targets.";
+    const targetLimit = isSubstack ? 50 : 25;
+    if (saved.length + temporary.length >= targetLimit) {
+      status.textContent = `This list can have up to ${targetLimit} added targets.`;
       return;
     }
     const added = { id: crypto.randomUUID(), name, target, enabled: true };
@@ -365,14 +351,11 @@ function renderCard(source, domain, hasDiscovery, discoveryOnly = false) {
   return card;
 }
 
-export async function showSources(domain, queries = {}, discoveryOnly = false) {
+export async function showSources(domain, queries = {}) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
-  if (!discoveryDraftsByDomain.has(domain)) discoveryDraftsByDomain.set(domain, []);
-  const cards = discoveryOnly ? discoveryCards : sourceCards;
-  const status = discoveryOnly ? discoveryStatus : sourceStatus;
-  cards.replaceChildren();
-  status.textContent = "Loading sources…";
+  sourceCards.replaceChildren();
+  sourceStatus.textContent = "Loading sources…";
   try {
     await loadPreferences(domain);
     if (!catalogs.has(domain)) {
@@ -382,18 +365,11 @@ export async function showSources(domain, queries = {}, discoveryOnly = false) {
       catalogs.set(domain, sources);
     }
     if (displayedDomain !== domain) return;
-    const sources = catalogs.get(domain).filter((source) => !discoveryOnly || source.name === "substack");
-    cards.replaceChildren(...sources.map((source) => renderCard(
-      source, domain,
-      Object.keys(queries[source.name] ?? {}).length > 0
-        || (source.name === "substack" && [
-          ...(preferencesFor(domain).substack?.discovery ?? []),
-          ...discoveryDraftsByDomain.get(domain),
-        ].some((target) => target.enabled)),
-      discoveryOnly,
+    sourceCards.replaceChildren(...catalogs.get(domain).map((source) => renderCard(
+      source, domain, Object.keys(queries[source.name] ?? {}).length > 0,
     )));
-    status.textContent = "";
+    sourceStatus.textContent = "";
   } catch {
-    if (displayedDomain === domain) status.textContent = "Could not load sources. Reopen Sources to retry.";
+    if (displayedDomain === domain) sourceStatus.textContent = "Could not load sources. Reopen Sources to retry.";
   }
 }

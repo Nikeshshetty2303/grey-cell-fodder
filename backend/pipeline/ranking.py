@@ -34,7 +34,10 @@ def select_provider_items(
     candidates: list[Candidate] = []
 
     def add(item: ContentItem, target: str | None, topic: str | None = None) -> None:
-        identities = {("id", item.external_id), ("url", str(item.url).split("#", 1)[0])}
+        url = str(item.url).split("#", 1)[0]
+        if item.provider == "substack":
+            url = url.split("?", 1)[0].rstrip("/")
+        identities = {("id", item.external_id), ("url", url)}
         matches = [candidate for candidate in candidates if candidate.identities & identities]
         if matches:
             candidate = matches[0]

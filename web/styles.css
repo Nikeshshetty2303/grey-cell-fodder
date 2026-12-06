@@ -163,7 +163,7 @@ a { color: inherit; }
 }
 .sources-button:hover { background: var(--surface-2); }
 .sources-note, #sources-status { color: var(--fg-2); font-size: .875rem; }
-#sources-status:empty, #discovery-status:empty { display: none; }
+#sources-status:empty { display: none; }
 .source-cards { display: grid; gap: 10px; }
 .source-card {
   --source-accent: var(--fg-2);
@@ -172,7 +172,7 @@ a { color: inherit; }
 }
 .source-card:has(#source-youtube) { --source-accent: var(--accent-youtube); }
 .source-card:has(#source-arxiv) { --source-accent: var(--accent-arxiv); }
-.source-card:has(:is(#source-substack, #discovery-substack)) { --source-accent: var(--accent-substack); }
+.source-card:has(#source-substack) { --source-accent: var(--accent-substack); }
 .source-card:has(#source-hacker_news) { --source-accent: var(--accent-hacker-news); }
 .source-card.source-inactive { background: var(--bg); }
 .source-card.source-inactive .source-icon { color: var(--fg-3); }
