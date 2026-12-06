@@ -372,6 +372,6 @@ export async function showSources(domain, queries = {}, defaultConcepts = []) {
     )));
     sourceStatus.textContent = "";
   } catch {
-    if (displayedDomain === domain) sourceStatus.textContent = "Could not load sources. Reopen Sources to retry.";
+    if (displayedDomain === domain) sourceStatus.textContent = "Could not load sources. Reopen Settings to retry.";
   }
 }

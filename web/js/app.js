@@ -5,10 +5,10 @@ import {
 } from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-  renderSavedFeed, updateSaveButton, renderYouTubeRetrieval,
-} from "./render.js?v=youtube-concepts";
+  renderSavedFeed, updateSaveButton, retrievalDetails,
+} from "./render.js?v=run-details";
 import { providerName, runTime, plural } from "./format.js";
-import { showSources, sourceSettings } from "./sources.js?v=youtube-concepts";
+import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
 import { showConcepts } from "./concepts.js?v=youtube-concepts";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
@@ -20,14 +20,14 @@ const ui = {
   buckets: $("buckets"), feedEmpty: $("feed-empty"), historyList: $("history-list"),
   historyEmpty: $("history-empty"), historyClear: $("history-clear"),
   historyStatus: $("history-status"),
+  historyAttempt: $("history-attempt"), historyAttemptDetails: $("history-attempt-details"),
   feedbackStatus: $("feedback-status"),
   savedView: $("view-saved"), savedList: $("saved-list"), savedEmpty: $("saved-empty"),
   theme: $("theme-toggle"),
   discovery: $("discover"), domain: $("domain-select"),
-  sources: $("view-sources"),
+  settings: $("view-settings"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
   discoveryProfile: $("discovery-profile"),
-  retrieval: $("youtube-retrieval"),
 };
 
 const state = {
@@ -40,7 +40,7 @@ const state = {
   running: false,
   historyBusy: false,
   preferencesReady: false,
-  emptyYouTubeSearch: null,
+  emptyRun: null,
   timer: null,
 };
 
@@ -48,7 +48,7 @@ let domains = {};
 let historyRequest = 0;
 const views = [...ui.main.querySelectorAll("[data-view]")];
 const navLinks = [...document.querySelectorAll("[data-route]")];
-const settingsSections = [...ui.sources.querySelectorAll("[aria-controls]")];
+const settingsSections = [...ui.settings.querySelectorAll("[aria-controls]")];
 let activeView = views[0];
 const pendingSaves = new Set();
 const currentRun = () => state.runs.find((r) => r.id === state.viewId) ?? null;
@@ -63,9 +63,11 @@ function paintEmptyState() {
 
 function paint() {
   const run = currentRun();
-  renderYouTubeRetrieval(ui.retrieval, state.emptyYouTubeSearch ?? run?.youtube_discovery);
   const theme = document.documentElement.dataset.theme;
   renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
+  const attemptDetails = retrievalDetails(state.emptyRun);
+  ui.historyAttempt.hidden = !attemptDetails.length;
+  ui.historyAttemptDetails.replaceChildren(...attemptDetails);
   paintSaved();
   ui.historyClear.disabled = state.running || state.historyBusy;
   if (state.historyBusy) ui.historyEmpty.hidden = true;
@@ -214,7 +216,6 @@ function showStatus(text, kind = "info") {
 function openRun(id) {
   if (!id) return;
   state.viewId = id;
-  state.emptyYouTubeSearch = null;
   state.filter = "all";
   setMainState("done");
   showStatus("");
@@ -226,7 +227,7 @@ function openRun(id) {
 async function run() {
   if (ui.run.disabled) return;
   state.running = true;
-  state.emptyYouTubeSearch = null;
+  state.emptyRun = null;
   ui.run.disabled = true;
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;
@@ -247,8 +248,8 @@ async function run() {
     if (discover) await waitForPreferences(domain);
     const result = await runRefresh(domain, sourceSettings(domain), discover);
     if (!result?.items.length) {
-      state.emptyYouTubeSearch = result?.youtube_discovery ?? null;
-      showStatus("No items returned. Check which providers and targets are active in Sources.", "error");
+      state.emptyRun = result;
+      showStatus("No items returned. Check which providers and targets are active in Settings.", "error");
       setMainState(hadRun ? "done" : "idle");
       paint();
       return;
@@ -293,7 +294,7 @@ function updateRunControl() {
 async function changeDomain(domain) {
   const request = ++historyRequest;
   state.domain = domain;
-  state.emptyYouTubeSearch = null;
+  state.emptyRun = null;
   state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
   state.filter = "all";
@@ -319,7 +320,7 @@ async function changeDomain(domain) {
   showStatus("");
   setMainState(state.viewId ? "done" : "idle");
   paint();
-  if (activeView === ui.sources) paintSources();
+  if (activeView === ui.settings) paintSettings();
   if (demoMode) return;
 
   const localLatest = state.viewId;
@@ -371,7 +372,7 @@ function paintDiscoveryProfile() {
   ui.discoveryProfile.append(details);
 }
 
-function paintSources() {
+function paintSettings() {
   const profile = domains[state.domain];
   ui.settingsDomain.textContent = profile?.name ?? ui.domain.selectedOptions[0]?.text ?? "";
   const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
@@ -384,7 +385,7 @@ function paintSources() {
 }
 
 function navigate(focusHeading = false) {
-  const route = location.hash.slice(1);
+  const route = location.hash === "#sources" ? "settings" : location.hash.slice(1);
   if (route === "main") return;
   activeView = views.find((view) => view.dataset.view === route) ?? views[0];
   for (const view of views) view.hidden = view !== activeView;
@@ -392,7 +393,7 @@ function navigate(focusHeading = false) {
     if (link.dataset.route === activeView.dataset.view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  if (activeView === ui.sources) paintSources();
+  if (activeView === ui.settings) paintSettings();
   if (activeView === ui.savedView && !savedItems(state.domain)) loadLibrary(state.domain);
   if (focusHeading) {
     window.scrollTo(0, 0);
@@ -424,7 +425,7 @@ for (const button of settingsSections) {
       section.setAttribute("aria-pressed", String(id === active));
       $(id).hidden = id !== active;
     }
-    paintSources();
+    paintSettings();
   });
 }
 ui.run.addEventListener("click", run);
@@ -440,7 +441,7 @@ ui.historyClear.addEventListener("click", async () => {
     if (!demoMode) await deleteRunHistory(state.domain);
     clearRuns(state.domain, demoMode);
     state.runs = [];
-    state.emptyYouTubeSearch = null;
+    state.emptyRun = null;
     state.viewId = null;
     ui.historyStatus.textContent = "";
     setMainState("idle");

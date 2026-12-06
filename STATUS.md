@@ -13,14 +13,14 @@
 - [x] Manage sources panel with provider and target switches, session targets, and browser-saved targets
 - [x] One provider limit for saved and discovered items, with saved-target coverage where slots allow
 - [x] Opt-in discovery across Hacker News, arXiv, YouTube, and public Substack searches
-- [x] Monochrome reading layout with Feed, Sources, and Run history, ambient neural animation, and muted provider and state accents
+- [x] Monochrome reading layout with Feed, Saved, Settings, and Run history, ambient neural animation, and muted accents
 - [x] Domain selector and Sources settings for domain-specific targets, limits, and discovery
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
 - [x] Providers ship without built-in targets. Add and keep targets in Sources
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
-- [x] Per-domain Concepts drive YouTube discovery, with a visible query and candidate report
+- [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above
 

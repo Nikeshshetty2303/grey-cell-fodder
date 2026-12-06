@@ -244,8 +244,14 @@ a { color: inherit; }
   gap: 8px 16px; padding: 14px;
 }
 .concept-row p { margin: 3px 0 0; color: var(--fg-2); font-size: .875rem; overflow-wrap: anywhere; }
-.youtube-retrieval { margin-bottom: 14px; padding: 10px 14px; font-size: .875rem; }
-.youtube-retrieval summary { cursor: pointer; }
+.run-retrieval {
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--surface); font-size: .875rem;
+}
+.run-retrieval summary { cursor: pointer; color: var(--fg-2); }
+.history-entry { display: grid; gap: 4px; }
+#history-attempt { margin-bottom: 16px; }
+#history-attempt h2 { margin: 0 0 8px; font-size: .95rem; font-weight: 600; }
 .retrieval-content :is(ul, ol) { margin: 10px 0; padding-inline-start: 24px; }
 .retrieval-content li { margin-block: 6px; overflow-wrap: anywhere; }
 .retrieval-content li p { margin: 2px 0 0; }
