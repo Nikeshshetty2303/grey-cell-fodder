@@ -7,6 +7,7 @@ USER_TARGET_PREFIX = "user:"
 Provider = Literal["youtube", "substack", "arxiv", "reddit", "x", "github", "hacker_news"]
 ContentType = Literal["video", "article", "paper", "post", "repository"]
 TargetKind = Literal["channel", "feed", "search", "account", "community"]
+YouTubeSearchOrder = Literal["relevance", "viewCount"]
 
 
 class SourceTarget(BaseModel):
@@ -16,6 +17,7 @@ class SourceTarget(BaseModel):
     target: str  # Channel handle, feed URL, or search query
     fetch_limit: PositiveInt = 10
     enabled: bool = True
+    youtube_search_order: YouTubeSearchOrder = "relevance"
 
 
 class Source(BaseModel):

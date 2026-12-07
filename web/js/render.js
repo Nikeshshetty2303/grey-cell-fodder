@@ -141,7 +141,8 @@ function searchDetails(provider, trace) {
 function searchEvidence(label, trace) {
   const queries = trace.queries.map((query) =>
     el("li", {}, el("strong", { text: query.phrase }),
-      [query.concepts?.join(", "), query.status === "failed" ? "Search failed" : plural(query.result_count, "result")]
+      [query.concepts?.join(", "), query.search_order === "relevance" ? "Relevance" : "Most viewed",
+        query.status === "failed" ? "Search failed" : plural(query.result_count, "result")]
         .filter(Boolean).map((part) => ` · ${part}`)));
   const candidates = (trace.candidates ?? []).map((candidate) =>
     el("li", {}, el("a", { href: safeUrl(candidate.url), target: "_blank", rel: "noopener noreferrer", text: candidate.title }),

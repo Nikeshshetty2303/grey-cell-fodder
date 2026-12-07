@@ -13,6 +13,7 @@ from backend.config.domains import YouTubeConcept
 from backend.main import app
 from backend.model.content import ContentItem, YouTubeStatistics
 from backend.model.sources import SourceTarget
+from backend.model.youtube_discovery import YouTubeTrace
 from backend.pipeline.ranking import select_provider_items
 from backend.pipeline.refresh import FETCHERS
 from backend.pipeline.youtube_discovery import plan_queries
@@ -65,8 +66,22 @@ class YouTubeConceptTest(TestCase):
         self.assertEqual(first[0].concepts, ["Evaluation", "Agents"])
         self.assertIn("LLM testing", [query.phrase for query in plan_queries(concepts, 1)])
 
+    def test_same_phrase_can_use_both_orders_and_legacy_queries_keep_their_order(self) -> None:
+        concepts = [
+            YouTubeConcept(name="A", phrases=["model release"]),
+            YouTubeConcept(name="B", phrases=["Model Release"], search_order="viewCount"),
+        ]
+        queries = plan_queries(concepts, 0)
+        self.assertEqual(
+            [(query.concepts, query.search_order) for query in queries],
+            [(["A"], "relevance"), (["B"], "viewCount")],
+        )
+        legacy = YouTubeTrace.model_validate({"queries": [{"phrase": "old", "concepts": ["A"]}]})
+        self.assertEqual(legacy.queries[0].search_order, "viewCount")
+
     def test_run_uses_saved_concepts_and_preserves_candidate_evidence(self) -> None:
         searches: list[str] = []
+        search_orders: dict[str, str] = {}
         now = datetime.now(UTC)
 
         def item(video_id: str) -> ContentItem:
@@ -85,13 +100,14 @@ class YouTubeConceptTest(TestCase):
                 return [item("picked")]
             self.assertEqual(target.fetch_limit, 15)
             searches.append(target.target)
+            search_orders[target.target] = target.youtube_search_order
             if target.target == "offline":
                 raise httpx.ConnectError("mock search failure")
             return [item("picked"), item(target.target), item("shared")]
 
         concepts = [
             {"name": "A", "phrases": ["agents", "implementation"], "terms": ["tool calling"]},
-            {"name": "B", "phrases": ["inference"]},
+            {"name": "B", "phrases": ["inference"], "search_order": "viewCount"},
             {"name": "C", "phrases": ["offline"]},
             {"name": "Hidden", "phrases": ["never"], "enabled": False},
         ]
@@ -125,6 +141,10 @@ class YouTubeConceptTest(TestCase):
             run = response.json()
             trace = run["youtube_discovery"]
             self.assertEqual(searches, ["agents", "inference", "offline"])
+            self.assertEqual(
+                search_orders,
+                {"agents": "relevance", "inference": "viewCount", "offline": "relevance"},
+            )
             self.assertEqual(
                 [(q["status"], q["result_count"]) for q in trace["queries"]],
                 [("ok", 3), ("ok", 3), ("failed", 0)],

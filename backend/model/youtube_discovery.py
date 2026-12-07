@@ -2,10 +2,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .sources import YouTubeSearchOrder
+
 
 class YouTubeQuery(BaseModel):
     phrase: str
     concepts: list[str]
+    search_order: YouTubeSearchOrder = "viewCount"  # Runs before this field always used view count.
     result_count: int = 0
     status: Literal["ok", "failed"] = "ok"
 

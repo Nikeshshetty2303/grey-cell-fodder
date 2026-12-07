@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
-from ..model.sources import Provider
+from ..model.sources import Provider, YouTubeSearchOrder
 
 DEFAULT_DOMAIN = "ai-engineering"
 DOMAINS_PATH = Path(__file__).with_suffix(".json")
@@ -21,6 +21,7 @@ class YouTubeConcept(BaseModel):
     phrases: list[SearchPhrase] = Field(min_length=1, max_length=8)
     terms: list[SearchPhrase] = Field(default_factory=list, max_length=20)
     enabled: bool = True
+    search_order: YouTubeSearchOrder = "relevance"
 
 
 def _unique_concepts(concepts: list[YouTubeConcept]) -> list[YouTubeConcept]:

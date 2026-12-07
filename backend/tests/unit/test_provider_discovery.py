@@ -40,7 +40,7 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
             result["0"].model_dump(), {"view_count": 123, "like_count": 0, "comment_count": None}
         )
 
-    async def test_searches_once_for_recent_videos_ordered_by_views(self) -> None:
+    async def test_searches_once_per_phrase_with_the_requested_order(self) -> None:
         requests: list[httpx.Request] = []
 
         def respond(request: httpx.Request) -> httpx.Response:
@@ -65,13 +65,17 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
         )
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             items = await fetch_youtube(target, client, "test-key")
+            self.assertEqual(len(requests), 1)
+            most_viewed = target.model_copy(update={"youtube_search_order": "viewCount"})
+            await fetch_youtube(most_viewed, client, "test-key")
 
-        self.assertEqual(len(requests), 1)
+        self.assertEqual(len(requests), 2)
         search = requests[0].url
         self.assertEqual(search.path, "/youtube/v3/search")
         self.assertEqual(search.params["type"], "video")
         self.assertEqual(search.params["q"], "LLM agents")
-        self.assertEqual(search.params["order"], "viewCount")
+        self.assertEqual(search.params["order"], "relevance")
+        self.assertEqual(requests[1].url.params["order"], "viewCount")
         self.assertEqual(search.params["maxResults"], "5")
         since = datetime.fromisoformat(search.params["publishedAfter"])
         self.assertAlmostEqual((datetime.now(UTC) - since) / timedelta(days=1), 30, places=3)

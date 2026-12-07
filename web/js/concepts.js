@@ -9,6 +9,7 @@ const status = document.getElementById("concept-status");
 const add = document.getElementById("concept-add");
 const cancel = document.getElementById("concept-cancel");
 const nameField = form.elements.namedItem("name");
+const searchOrderField = form.elements.namedItem("search_order");
 const phrases = {
   rows: document.getElementById("concept-phrases"),
   add: document.getElementById("concept-add-phrase"),
@@ -50,6 +51,7 @@ function openEditor(index) {
   editing = index;
   editorTitle.textContent = concept ? "Edit concept" : "New concept";
   nameField.value = concept?.name ?? "";
+  searchOrderField.value = concept?.search_order ?? "relevance";
   setRows(phrases, concept?.phrases ?? [""]);
   setRows(terms, concept?.terms ?? []);
   formStatus.textContent = "";
@@ -177,7 +179,11 @@ form.addEventListener("submit", (event) => {
     return;
   }
   const index = editing < 0 ? concepts.length : editing;
-  const concept = { name, phrases: searchPhrases, terms: values(terms), enabled: concepts[index]?.enabled ?? true };
+  const concept = {
+    name, phrases: searchPhrases, terms: values(terms),
+    enabled: concepts[index]?.enabled ?? true,
+    search_order: searchOrderField.value,
+  };
   const next = index === concepts.length ? [...concepts, concept] : concepts.with(index, concept);
   closeEditor();
   write(next);

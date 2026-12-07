@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from ..config.domains import YouTubeConcept
 from ..model.content import ContentItem
-from ..model.sources import SourceTarget
+from ..model.sources import SourceTarget, YouTubeSearchOrder
 from ..model.youtube_discovery import YouTubeCandidate, YouTubeQuery, YouTubeSearch
 
 SEARCH_BUDGET = 3
@@ -18,16 +18,18 @@ def plan_queries(concepts: list[YouTubeConcept], offset: int) -> list[YouTubeQue
     active = [concept for concept in concepts if concept.enabled]
     if not active:
         return []
-    queries: dict[str, YouTubeQuery] = {}
-    primary: dict[str, str] = {}
+    queries: dict[tuple[str, YouTubeSearchOrder], YouTubeQuery] = {}
+    primary: dict[tuple[str, YouTubeSearchOrder], str] = {}
     # Interleave phrase positions so every concept gets its first phrase considered.
     for round_of_phrases in zip_longest(*(concept.phrases for concept in active)):
         for concept, phrase in zip(active, round_of_phrases, strict=True):
             if phrase is None:
                 continue
-            key = " ".join(phrase.casefold().split())
+            key = (" ".join(phrase.casefold().split()), concept.search_order)
             if key not in queries:
-                queries[key] = YouTubeQuery(phrase=phrase, concepts=[])
+                queries[key] = YouTubeQuery(
+                    phrase=phrase, concepts=[], search_order=concept.search_order
+                )
                 primary[key] = concept.name
             if concept.name not in queries[key].concepts:
                 queries[key].concepts.append(concept.name)
@@ -35,7 +37,7 @@ def plan_queries(concepts: list[YouTubeConcept], offset: int) -> list[YouTubeQue
     keys = list(queries)
     start = offset % len(keys)
     rotated = keys[start:] + keys[:start]
-    selected: list[str] = []
+    selected: list[tuple[str, YouTubeSearchOrder]] = []
     represented: set[str] = set()
     for key in rotated:
         if primary[key] not in represented:
@@ -57,6 +59,7 @@ async def collect_candidates(
             target=query.phrase,
             name=query.concepts[0],
             fetch_limit=CANDIDATES_PER_QUERY,
+            youtube_search_order=query.search_order,
         )
         try:
             items = await fetcher(target, client)

@@ -6,11 +6,11 @@ import {
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderSavedFeed, updateSaveButton, retrievalDetails,
-} from "./render.js?v=youtube-counts";
+} from "./render.js?v=concept-search-order";
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
-import { showConcepts } from "./concepts.js?v=concept-editor";
+import { showConcepts } from "./concepts.js?v=concept-search-order";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 
 const $ = (id) => document.getElementById(id);

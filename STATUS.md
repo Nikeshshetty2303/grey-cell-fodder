@@ -1,7 +1,7 @@
 # Status
 
 **Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 6 Dec 2026
+**Last updated:** 7 Dec 2026
 
 ## Done
 
@@ -21,7 +21,7 @@
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
 - [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
-- [x] YouTube concept searches request YouTube's view-count order within the existing 30-day window
+- [x] YouTube concept searches default to Relevance, with an optional Most viewed order per concept
 - [x] YouTube discovery slots follow the search result order and live cards show raw YouTube counts
 - [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
 - [x] YouTube Discover reserves a 30/70 split for selected channels and discovery, with backfill

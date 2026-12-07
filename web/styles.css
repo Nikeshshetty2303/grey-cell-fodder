@@ -231,7 +231,7 @@ a { color: inherit; }
 .source-add summary { cursor: pointer; font-size: .875rem; padding: 4px 0; }
 .source-form { display: grid; gap: 8px; padding-top: 6px; }
 .source-form label { display: grid; gap: 2px; font-size: .875rem; }
-.source-form input, .source-form textarea {
+.source-form input, .source-form textarea, .concept-form select {
   width: 100%; padding: 6px 9px; font: inherit; color: var(--fg);
   border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--bg);
 }
@@ -251,7 +251,7 @@ a { color: inherit; }
 .concept-form fieldset p { margin: 0 0 8px; }
 .concept-inputs { display: grid; gap: 8px; }
 .concept-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.concept-form input { min-height: 40px; }
+.concept-form input, .concept-form select { min-height: 40px; }
 #concept-form-status { margin: 0; }
 #concept-form-status:empty { display: none; }
 .concept-form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

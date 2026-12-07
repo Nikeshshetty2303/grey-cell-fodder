@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=concept-editor">
+  <link rel="stylesheet" href="styles.css?v=concept-search-order">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -138,6 +138,12 @@
                   <div id="concept-phrases" class="concept-inputs"></div>
                   <button type="button" class="text-btn" id="concept-add-phrase">Add search phrase</button>
                 </fieldset>
+                <label>YouTube search order
+                  <select name="search_order">
+                    <option value="relevance">Relevance</option>
+                    <option value="viewCount">Most viewed</option>
+                  </select>
+                </label>
                 <fieldset>
                   <legend>Related terms <span>(optional)</span></legend>
                   <div id="concept-terms" class="concept-inputs"></div>
@@ -214,7 +220,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=youtube-counts"></script>
+  <script type="module" src="js/app.js?v=concept-search-order"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>
