@@ -1,6 +1,6 @@
 # 0002 — Python 3.12, uv, flat backend layout
 
-**Status:** accepted
+**Status:** accepted; tooling and layout amended by ADR 0010 (see Current state below)
 **Date:** 13 Nov 2026
 
 ## Context
@@ -42,3 +42,18 @@ The layout choice is between a `src/` package layout and the flat module layout 
   entrypoint or a shared library, promote to `src/greycell/` then — the imports are the only
   thing that changes.
 - The root `.venv` (made with 3.15) is removed; there is exactly one environment.
+
+## Current state (11 Dec 2026)
+
+The code no longer matches parts of the Decision above. ADR 0010 governs where they differ.
+
+- Python 3.12 is selected by `--python 3.12` in the `justfile` and in CI. There is no
+  `backend/.python-version`, no `uv.lock`, and no `requires-python` in `pyproject.toml`.
+- `pyproject.toml` (Ruff and mypy settings) is at the repository root. Dependencies are in
+  `requirements.txt` and `requirements-dev.txt`. The app is not a uv project under `backend/`.
+- The app runs from the repository root as `backend.main:app` (ADR 0010), so the
+  `cwd = backend/` rule above no longer applies.
+- Tests use `unittest` (`just test`), not pytest, so no `pythonpath` setting is needed.
+- Domain models are in `backend/model/` (singular). `backend/models/` is an empty placeholder.
+  `backend/core/` holds only a docstring; the planned HTTP, rate-limit, and URL modules were
+  not built as shared code.

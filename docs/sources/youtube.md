@@ -1,36 +1,38 @@
 # YouTube (`youtube`)
 
-## Phase 0: channel RSS, no key, no quota
+The app uses the YouTube Data API v3 with `YOUTUBE_API_KEY`. The channel RSS feed from the
+original Phase 0 plan was dropped, so the notes below describe the endpoints the code calls.
 
-```
-GET https://www.youtube.com/feeds/videos.xml?channel_id=UC...
-```
+## Endpoints in use
 
-Returns the latest ~15 uploads per channel as Atom. Fields: `yt:videoId`, `yt:channelId`,
-`media:title`, `published`, `media:statistics views`, `media:starRating count` (likes),
-`media:group/media:description`.
+- **Channel targets:** `channels.list` (`forHandle`, `part=contentDetails`, 1 unit) to find the
+  uploads playlist, then `playlistItems.list` (1 unit) for the latest uploads.
+- **Concept searches:** `search.list` (100 units per call) with `type=video`, `publishedAfter`
+  set to 30 days ago, and `order` set from the concept: `relevance` by default, `viewCount`
+  when the concept asks for Most viewed (ADR 0016, ADR 0019).
+- **Display stats:** `videos.list` in batches of up to 50 IDs (1 unit per call). Used only for
+  the cards shown in the live feed (ADR 0018).
 
-## Phase 1+: YouTube Data API v3
+## Quota
 
-For history beyond the last ~15 videos, likes on older items, or comments. Quota is 10,000
-units/day; `videos.list` is 1 unit per call (up to 50 ids); `search.list` is 100 units —
-**never use search**, use pinned channel IDs and the uploads playlist.
+Quota is 10,000 units per day. A run with the three default concept searches costs about 300
+units for search, plus a few units for channel lookups and stats. The per-run query budget
+(ADR 0016) is what keeps this bounded. Check it before raising the number of searches.
 
 ## Mapping
 
-- `external_id` = `yt:videoId`
+- `external_id` = `videoId`
 - `canonical_url` = `https://www.youtube.com/watch?v={videoId}`
-- `published_at` = `published`
-- metrics: `views`, `likes` (from RSS when present; otherwise from `videos.list`)
+- `published_at` = `publishedAt` (snippet or `contentDetails.videoPublishedAt`)
+- `cover_url` = the high-quality thumbnail; `snippet` = the video description
+- `youtube_statistics` = `view_count`, `like_count`, `comment_count` from `videos.list`. These
+  are display data only and are omitted from stored runs and bookmarks.
 
 ## Quirks
 
-- **Verify the RSS fields on day 1** against a recorded fixture. YouTube has quietly removed
-  statistics from this feed before. If `media:statistics` or `media:starRating` is absent, do
-  not guess: fall back to `videos.list` for stats only (1 unit per 50 ids).
-- The feed is undocumented and can change or rate-limit without notice. Isolate it in
-  `sources/youtube.py` and keep a fixture test.
-- RSS returns ~15 videos regardless of publication date; a channel that posts rarely needs a
-  cursor based on `published`, not a count.
-- Transcripts are out of scope for Phase 0 (`youtube-transcript-api`, then `yt-dlp` subtitles,
-  then Whisper as fallbacks).
+- `search.list` is the expensive call. Concept searches are the only place it is used.
+- Missing or unavailable stats leave the cards usable.
+- A channel target fetches only its most recent uploads (up to `fetch_limit`, capped at 50 per
+  page). Older videos are not backfilled.
+- Transcripts are out of scope for now (`youtube-transcript-api`, then `yt-dlp` subtitles, then
+  Whisper as fallbacks).

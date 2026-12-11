@@ -1,6 +1,6 @@
 # 0011 — YouTube and Substack discovery
 
-**Status:** accepted
+**Status:** accepted; the Substack design is replaced by ADR 0015 and the YouTube search rules by ADR 0016
 **Date:** 5 Dec 2026
 
 Each Discover run makes at most one YouTube topic search for videos published in the

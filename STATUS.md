@@ -1,7 +1,7 @@
 # Status
 
 **Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 7 Dec 2026
+**Last updated:** 11 Dec 2026
 
 ## Done
 
@@ -27,35 +27,43 @@
 - [x] YouTube Discover reserves a 30/70 split for selected channels and discovery, with backfill
 - [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
 - [x] Private GitHub repository configured as the project remote
-- [x] Docs reconciled with the decisions above
+- [x] Docs reconciled with the decisions above (11 Dec 2026 pass: ADR status lines, source notes, layout, and `docs/phase-0.md` §0 deviations)
 
 ## Next (in order)
 
 1. Evaluate the narrower LLM Releases query and tune ranking using first-party feedback
-2. `core/http.py` (User-Agent, timeouts, retries, ETag cache) and `core/ratelimit.py`
-3. Hacker News adapter + `storage/repo.py` upserts + `scripts/fetch_once.py`, with fixture tests
+2. Decide, for each gap in `docs/phase-0.md` §0, whether to build it now or defer it with an ADR:
+   live SSE progress, User-Agent with a contact email, HTTP retries and ETag cache, 👍 / 👎
+   feedback, raw payload storage, and metric snapshots
 
 ## Open decisions
 
+- **Source keys.** Decided: code keys `hacker_news`, `arxiv`, `substack`, `youtube` (ADR 0020).
+- **Adapter contract.** Code uses async `fetch_<source>(target, client)` functions with no
+  cursors. AGENTS.md and the plan describe a `SourceAdapter` with cursors. Keep the plan, or
+  record the function form as the contract.
 - **Event context (recommended).** Add `events.context` JSON (`sort`, `source_filter`,
   `page_size`) plus `session_id` and `client_ts`. Without it, position-based labels are
-  ambiguous and dwell time can never be computed later.
+  ambiguous and dwell time can never be computed later. Current feedback rows store the
+  surface and source filter but not the rest.
 - **Metric snapshots (recommended).** Add `metrics_hash` and append only when metrics change;
   otherwise `item_metrics` grows thousands of duplicate rows and velocity gets noisy.
 - **Raw payload history (recommended).** Append-only `raw_payloads` table so payload history
   survives adapter changes; `items.raw` alone keeps only the latest copy.
-- **Run reproducibility (recommended).** `runs.config_hash` and `runs.ranker_version`.
+- **Run reproducibility (recommended).** `runs.config_hash` and `runs.ranker_version`. Current
+  runs store a `ranker_version` (default `phase0-v1`) but no config hash.
 
 ## Notes
 
 - The working prototype serves `backend.main:app` from the repo root. The `just` recipes
   use Python 3.12 with `requirements.txt` and `requirements-dev.txt`.
-- The working YouTube adapter uses `YOUTUBE_API_KEY`. Channel RSS is the original Phase 0 plan.
+- The working YouTube adapter uses `YOUTUBE_API_KEY` and the Data API. Channel RSS is the
+  original Phase 0 plan and is no longer used. See `docs/sources/youtube.md`.
 - YouTube discovery takes one result from each concept query in turn. Raw counts are fetched
   for the live feed and omitted from stored runs and bookmarks. See ADR 0018.
 - Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
-- `backend/config/domains.json` defines each domain's default targets and discovery profile.
+- `backend/config/domains.json` defines each domain's default targets, concepts, and discovery profile.
 - Run history, source settings, saved items, and feedback use `backend/data/feed.sqlite3`.
   Set `GCF_DB_PATH` to override it.
 - Estimated effort for Phase 0 is ~5 focused days, but 1–2 weeks part-time is realistic.

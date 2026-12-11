@@ -29,17 +29,22 @@ uv run --no-project --python 3.12 --with-requirements requirements.txt uvicorn b
 Add targets in **Settings → Sources & limits**. For YouTube, copy `.env.example` to
 `.env` and set `YOUTUBE_API_KEY`.
 
+Optional: set `TAVILY_SEARCH_ENABLED=true` and `TAVILY_API_KEY` for public Substack discovery
+(ADR 0015). Set `GCF_DB_PATH` to use a SQLite file other than `backend/data/feed.sqlite3`.
+
 ## Layout
 
 ```
 backend/          FastAPI app, adapters, and refresh pipeline
   sources/        one file per source; the only code that knows a source's API
-  pipeline/       run orchestration and ranking
-  api/            feed, source, and domain endpoints
+  pipeline/       run orchestration, ranking, and YouTube concept planning
+  api/            /api/feed/* endpoints (refresh, runs, saved, feedback, preferences)
+  storage/        SQLite schema, run history, saved items, feedback, source settings
   model/          Pydantic models
-  config/         provider defaults and domain discovery profiles
+  config/         provider defaults, domain profiles, and concepts
 web/              vanilla HTML/CSS/ES modules, served by the backend (ADR 0003)
 docs/             initial-plan.md, phase-0.md, decisions/ (ADRs), sources/ (per-source notes)
+experimentation/  scratch notebooks (not part of the app)
 ```
 
 ## Docs

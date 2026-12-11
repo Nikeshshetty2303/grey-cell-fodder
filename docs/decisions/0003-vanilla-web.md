@@ -22,9 +22,10 @@ process, one origin, no bundler, no package manager, no CORS.
   config, no CORS middleware.
 - No TypeScript and no hot reload: editing a module means refreshing the browser. Acceptable
   at this scale.
-- State management is manual DOM code. Keep it in small modules (`api.js`, `feed.js`,
-  `progress.js`) rather than letting one file grow.
-- SSE uses the browser's native `EventSource`; `fetch` handles the JSON API.
+- State management is manual DOM code. Keep it in small modules (for example `api.js`,
+  `render.js`, `store.js`, `sources.js`) rather than letting one file grow.
+- `fetch` handles the JSON API. Live run progress over SSE (`EventSource`) is planned but not
+  built: there is no stream endpoint, and a run returns once its request completes.
 - The API contract lives in the backend's Pydantic models. Mirror it with JSDoc typedefs in
   `web/js/api.js` if the shapes get non-obvious.
 - **Revisit if** Phase 3 (entity pages, notes, graph views) makes manual DOM work exceed the
