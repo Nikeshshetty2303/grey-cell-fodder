@@ -18,5 +18,44 @@
     "name": "hacker_news",
     "default_content_type": "post",
     "display_limit": 10
+  },
+  "hf_papers": {
+    "name": "hf_papers",
+    "default_content_type": "paper",
+    "display_limit": 10,
+    "targets": [
+      {
+        "id": "hf-daily",
+        "name": "Hugging Face Daily Papers",
+        "kind": "feed",
+        "target": "daily",
+        "fetch_limit": 40,
+        "curated": true
+      }
+    ]
+  },
+  "blogs": {
+    "name": "blogs",
+    "default_content_type": "article",
+    "display_limit": 10,
+    "targets": [
+      { "id": "openai-news", "name": "OpenAI", "kind": "feed", "target": "https://openai.com/news/rss.xml", "curated": true },
+      { "id": "deepmind-blog", "name": "Google DeepMind", "kind": "feed", "target": "https://deepmind.google/blog/rss.xml", "curated": true },
+      { "id": "google-research", "name": "Google Research", "kind": "feed", "target": "https://research.google/blog/rss/", "curated": true },
+      { "id": "nvidia-dev", "name": "NVIDIA Technical Blog", "kind": "feed", "target": "https://developer.nvidia.com/blog/feed", "curated": true },
+      { "id": "hf-blog", "name": "Hugging Face Blog", "kind": "feed", "target": "https://huggingface.co/blog/feed.xml", "curated": true },
+      { "id": "simon-willison", "name": "Simon Willison", "kind": "feed", "target": "https://simonwillison.net/atom/everything/", "curated": true },
+      { "id": "lilian-weng", "name": "Lilian Weng", "kind": "feed", "target": "https://lilianweng.github.io/index.xml", "curated": true }
+    ]
+  },
+  "github": {
+    "name": "github",
+    "default_content_type": "repository",
+    "display_limit": 5,
+    "targets": [
+      { "id": "gh-vllm", "name": "vLLM", "kind": "feed", "target": "vllm-project/vllm", "curated": true },
+      { "id": "gh-transformers", "name": "Transformers", "kind": "feed", "target": "huggingface/transformers", "curated": true },
+      { "id": "gh-mcp-spec", "name": "Model Context Protocol", "kind": "feed", "target": "modelcontextprotocol/modelcontextprotocol", "curated": true }
+    ]
   }
 }

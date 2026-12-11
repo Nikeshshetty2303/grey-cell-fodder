@@ -3,6 +3,7 @@ from uuid import UUID
 
 from backend.api.feed import CustomTarget, ProviderSettings, configure_sources
 from backend.config.domains import DEFAULT_DOMAIN, DomainProfile, load_domains
+from backend.model.sources import Source
 from backend.pipeline.quality import hype_score
 from backend.pipeline.refresh import load_sources
 
@@ -10,12 +11,18 @@ from backend.pipeline.refresh import load_sources
 class DomainProfileTest(TestCase):
     def test_default_profile_uses_broad_searches_only_for_discovery(self) -> None:
         profile = load_domains()[DEFAULT_DOMAIN]
-        targets = load_sources(profile)
+        sources: dict[str, Source] = {s.name: s for s in load_sources(profile)}
 
         self.assertEqual(
-            {source.name for source in targets}, {"youtube", "arxiv", "substack", "hacker_news"}
+            set(sources),
+            {"youtube", "arxiv", "substack", "hacker_news", "hf_papers", "blogs", "github"},
         )
-        self.assertFalse(any(source.targets for source in targets))
+        # The reader adds people to follow. Only the pre-vetted pools ship with targets.
+        for name in ("youtube", "arxiv", "substack", "hacker_news"):
+            self.assertEqual(sources[name].targets, [])
+        for name in ("hf_papers", "blogs", "github"):
+            self.assertTrue(sources[name].targets)
+            self.assertTrue(all(target.curated for target in sources[name].targets))
         self.assertIn("LLM", profile.discovery.queries["hacker_news"].values())
         self.assertIn("cat:cs.AI OR cat:cs.LG", profile.discovery.queries["arxiv"].values())
         self.assertIn("AI agents", profile.discovery.topics)

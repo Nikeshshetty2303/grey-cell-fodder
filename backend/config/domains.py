@@ -87,6 +87,8 @@ class QualityConfig(BaseModel):
     hype_patterns: list[str] = Field(default_factory=list, max_length=40)  # case-insensitive regex
     hype_drop: float = Field(default=0.5, gt=0, le=1)  # each matching pattern adds 0.35
     min_hn_points: int = Field(default=0, ge=0)
+    # Discoveries older than a day with fewer views than this are dropped. Followed ones stay.
+    min_video_views: int = Field(default=0, ge=0)
     min_video_seconds: int = Field(
         default=0, ge=0
     )  # drops Shorts and clips when the duration is known

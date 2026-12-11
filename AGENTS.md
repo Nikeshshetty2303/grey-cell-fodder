@@ -51,8 +51,8 @@ There is no `make` on this machine.
 - `backend/main.py` — FastAPI wiring only (routers, static mount). No business logic.
 - `backend/api/` — routers. Currently `feed.py`, which serves everything under `/api/feed/`.
 - `backend/sources/` — one file per source (`hacker_news.py`, `arxiv.py`, `substack.py`,
-  `youtube.py`, `tavily.py`), plus the shared `_feed_parser.py`. The only code that knows a
-  source's API.
+  `youtube.py`, `hf_papers.py`, `blogs.py`, `github.py`, `tavily.py`), plus the shared
+  `_feed_parser.py`. The only code that knows a source's API.
 - `backend/pipeline/` — orchestration: `refresh.py` (fetch and candidate pool), `ranking.py`
   (merge and dedupe), `quality.py` (gates and scoring helpers), `lanes.py` (lane allocation),
   `youtube_discovery.py` (concept query planning).
@@ -91,7 +91,8 @@ snapshots, or raw payload tables yet. Changing the code or these rules needs app
 - Store timestamps as UTC, timezone-aware. Never use a naive `datetime.now()`.
 - `snake_case` for Python. Lowercase source keys: `hacker_news`, `arxiv`, `substack`, `youtube`
   (ADR 0020).
-- Tests never touch the network. Adapter output is tested against recorded fixtures in
+- Tests never touch the network. Tests that run the pipeline must switch off every provider
+  they do not mock, including the curated ones that ship enabled. Adapter output is tested against recorded fixtures in
   `backend/tests/fixtures/`. httpx calls are mocked in tests; `respx` is not a dependency yet,
   so adding it needs approval.
 - Comments explain *why*, not *what*. No commented-out code, no dead branches.

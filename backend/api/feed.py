@@ -24,6 +24,8 @@ from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
 from ..pipeline.lanes import RankingContext
 from ..pipeline.refresh import load_sources, refresh_feed
 from ..pipeline.youtube_discovery import plan_queries
+from ..sources.blogs import blog_feed_url
+from ..sources.github import REPOSITORY
 from ..sources.substack import (
     SubstackPublication,
     fetch_profile_publications,
@@ -42,12 +44,17 @@ from ..storage.source_preferences import (
 
 router = APIRouter()
 
-ManagedProvider = Literal["youtube", "arxiv", "substack", "hacker_news"]
+ManagedProvider = Literal[
+    "youtube", "arxiv", "substack", "hacker_news", "hf_papers", "blogs", "github"
+]
 TARGET_KINDS: dict[str, TargetKind] = {
     "youtube": "channel",
     "arxiv": "search",
     "substack": "feed",
     "hacker_news": "search",
+    "hf_papers": "feed",
+    "blogs": "feed",
+    "github": "feed",
 }
 
 
@@ -132,6 +139,15 @@ def _custom_target(provider: str, custom: CustomTarget) -> SourceTarget:
             raise HTTPException(422, str(error)) from None
     if provider == "youtube" and not re.fullmatch(r"@[^\s/@?#]+", address):
         raise HTTPException(422, "Enter a YouTube channel handle starting with @.")
+    if provider == "blogs":
+        try:
+            address = blog_feed_url(address)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from None
+    if provider == "github" and not REPOSITORY.fullmatch(address):
+        raise HTTPException(422, "Enter a GitHub repository as owner/name.")
+    if provider == "hf_papers":
+        raise HTTPException(422, "Hugging Face Daily Papers has no targets to add.")
     return SourceTarget(
         id=f"{USER_TARGET_PREFIX}{custom.id}",
         name=custom.name,
@@ -268,6 +284,7 @@ def _ranking_context(domain: str, profile: DomainProfile, sources: list[Source])
         seen_history(domain),
         {target.id: target.name for source in sources for target in source.targets},
         sum(source.display_limit or 10 for source in sources if source.enabled) or 10,
+        frozenset(target.id for source in sources for target in source.targets if target.curated),
     )
 
 

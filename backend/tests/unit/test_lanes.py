@@ -4,7 +4,7 @@ from unittest import TestCase
 from pydantic import HttpUrl
 
 from backend.config.domains import Lane, LaneWeights, QualityConfig
-from backend.model.content import ContentItem, ItemSignals
+from backend.model.content import ContentItem, ItemSignals, YouTubeStatistics
 from backend.model.history import SeenInfo
 from backend.model.sources import ContentType, Provider
 from backend.pipeline.lanes import RankingContext, allocate
@@ -23,6 +23,7 @@ def candidate(
     followed: str | None = None,
     snippet: str | None = None,
     signals: ItemSignals | None = None,
+    views: int | None = None,
 ) -> Candidate:
     item = ContentItem(
         provider=provider,
@@ -33,6 +34,7 @@ def candidate(
         published_at=NOW - timedelta(days=days),
         snippet=snippet,
         signals=signals,
+        youtube_statistics=YouTubeStatistics(view_count=views) if views is not None else None,
     )
     return Candidate(item, {("id", external_id)}, targets={followed} if followed else set())
 
@@ -105,6 +107,33 @@ class GateTest(TestCase):
         )
 
         self.assertCountEqual(titles(selected), ["A long talk", "Unknown length"])
+
+    def test_old_discoveries_with_few_views_are_dropped_but_new_and_followed_ones_stay(
+        self,
+    ) -> None:
+        quality = QualityConfig(min_video_views=500)
+
+        def video(key: str, views: int, days: float, followed: str | None = None) -> Candidate:
+            return candidate(
+                key,
+                key,
+                provider="youtube",
+                content_type="video",
+                days=days,
+                followed=followed,
+                views=views,
+            )
+
+        candidates = [
+            video("popular", 9000, 10),
+            video("ignored", 40, 10),
+            video("brand-new", 3, 0.2),
+            video("followed", 12, 10, followed="creator"),
+        ]
+
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+
+        self.assertCountEqual(titles(selected), ["popular", "brand-new", "followed"])
 
     def test_opened_and_over_shown_items_do_not_return_and_repeats_rank_lower(self) -> None:
         history = {

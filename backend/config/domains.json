@@ -1,7 +1,11 @@
 {
   "ai-engineering": {
     "name": "AI Engineering",
-    "targets": {},
+    "targets": {
+      "hf_papers": ["hf-daily"],
+      "blogs": ["openai-news", "deepmind-blog", "google-research", "nvidia-dev", "hf-blog", "simon-willison", "lilian-weng"],
+      "github": ["gh-vllm", "gh-transformers", "gh-mcp-spec"]
+    },
     "quality": {
       "anchors": [
         "ai", "llm", "llms", "language model", "language models", "agent", "agents", "agentic",
@@ -31,6 +35,7 @@
       "hype_drop": 0.5,
       "min_hn_points": 20,
       "min_video_seconds": 240,
+      "min_video_views": 500,
       "max_repeat_views": 3
     },
     "lanes": [
@@ -39,7 +44,7 @@
         "name": "What's new",
         "description": "Releases, launches, and fresh discussion from the last two weeks.",
         "slots": 6,
-        "providers": ["hacker_news", "youtube", "substack"],
+        "providers": ["hacker_news", "youtube", "substack", "blogs", "github"],
         "half_life_days": 3,
         "max_age_days": 14,
         "followed_share": 50,
@@ -55,7 +60,7 @@
         "name": "Learn",
         "description": "Explainers and walkthroughs at a practitioner level.",
         "slots": 6,
-        "providers": ["youtube", "substack"],
+        "providers": ["youtube", "substack", "blogs"],
         "content_types": ["video", "article"],
         "half_life_days": 60,
         "max_age_days": 365,
@@ -73,7 +78,7 @@
         "name": "Research",
         "description": "Papers with a practical angle for AI engineers.",
         "slots": 4,
-        "providers": ["arxiv"],
+        "providers": ["arxiv", "hf_papers"],
         "content_types": ["paper"],
         "half_life_days": 14,
         "max_age_days": 30,
@@ -83,14 +88,14 @@
           "open source", "framework", "library", "production", "deployment", "serving",
           "empirical", "scaling", "benchmark", "evaluation"
         ],
-        "weights": { "relevance": 1.0, "freshness": 0.4, "trust": 0.2, "cue": 0.4 }
+        "weights": { "relevance": 1.0, "freshness": 0.4, "trust": 0.2, "engagement": 0.5, "cue": 0.4 }
       },
       {
         "id": "read",
         "name": "Articles",
         "description": "Write-ups and discussion worth reading in full.",
         "slots": 6,
-        "providers": ["substack", "hacker_news"],
+        "providers": ["substack", "hacker_news", "blogs"],
         "content_types": ["article", "post"],
         "half_life_days": 14,
         "max_age_days": 45,

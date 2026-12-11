@@ -148,6 +148,9 @@ class SubstackDiscoveryTest(TestCase):
             "youtube": {"enabled": False},
             "hacker_news": {"enabled": False},
             "arxiv": {"enabled": False},
+            "hf_papers": {"enabled": False},
+            "blogs": {"enabled": False},
+            "github": {"enabled": False},
             "substack": substack_settings,
         }
         search = AsyncMock(return_value=[duplicate, public, extra])

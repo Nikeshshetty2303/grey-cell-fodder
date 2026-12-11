@@ -1,6 +1,6 @@
 const NAMES = {
   youtube: "YouTube", substack: "Substack", arxiv: "arXiv", reddit: "Reddit",
-  x: "X", github: "GitHub", hacker_news: "Hacker News",
+  x: "X", github: "GitHub", hacker_news: "Hacker News", hf_papers: "HF Papers", blogs: "Blogs",
 };
 export const providerName = (p) =>
   NAMES[p] ?? p.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

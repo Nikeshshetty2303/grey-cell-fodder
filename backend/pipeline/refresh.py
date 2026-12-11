@@ -21,7 +21,10 @@ from ..model.content import ContentItem, ItemSignals
 from ..model.sources import Source, SourceTarget
 from ..model.youtube_discovery import YouTubeCandidate, YouTubeSearch
 from ..sources.arxiv import fetch_arxiv
+from ..sources.blogs import fetch_blog
+from ..sources.github import fetch_github_releases
 from ..sources.hacker_news import fetch_hacker_news
+from ..sources.hf_papers import fetch_hf_papers
 from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
 from ..sources.youtube import fetch_youtube, fetch_youtube_details
@@ -64,6 +67,9 @@ FETCHERS: dict[str, TargetFetcher] = {
     "arxiv": fetch_arxiv,
     "substack": fetch_substack,
     "hacker_news": fetch_hacker_news,
+    "hf_papers": fetch_hf_papers,
+    "blogs": fetch_blog,
+    "github": fetch_github_releases,
 }
 
 

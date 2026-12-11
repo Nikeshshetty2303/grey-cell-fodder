@@ -80,6 +80,9 @@ class YouTubeConceptTest(TestCase):
         ]
         settings = {
             "arxiv": {"enabled": False},
+            "hf_papers": {"enabled": False},
+            "blogs": {"enabled": False},
+            "github": {"enabled": False},
             "hacker_news": {"enabled": False},
             "substack": {"enabled": False},
             "youtube": {
@@ -97,7 +100,7 @@ class YouTubeConceptTest(TestCase):
                 "backend.pipeline.refresh.fetch_youtube_details",
                 return_value={
                     "agents": VideoDetails(
-                        statistics=YouTubeStatistics(view_count=150, like_count=0)
+                        statistics=YouTubeStatistics(view_count=1500, like_count=0)
                     )
                 },
             ) as fetch_details,
@@ -143,7 +146,7 @@ class YouTubeConceptTest(TestCase):
             agents = next(entry for entry in run["items"] if entry["external_id"] == "agents")
             self.assertEqual(
                 agents["youtube_statistics"],
-                {"view_count": 150, "like_count": 0, "comment_count": None},
+                {"view_count": 1500, "like_count": 0, "comment_count": None},
             )
             selected = next(entry for entry in run["items"] if entry["external_id"] == "picked")
             self.assertIsNone(selected["discovery_topic"])

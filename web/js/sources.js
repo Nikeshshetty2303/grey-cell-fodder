@@ -1,4 +1,4 @@
-import { providerName } from "./format.js?v=briefing";
+import { providerName } from "./format.js?v=sources";
 import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=youtube-concepts";
 
 const sourceCards = document.querySelector("#source-cards");
@@ -9,12 +9,18 @@ const fields = {
   arxiv: ["arXiv query", "cat:cs.CL OR cat:cs.LG"],
   substack: ["Publication URL or slug", "example.substack.com or newsletter.example.com"],
   hacker_news: ["Search terms", "LLM evaluations"],
+  hf_papers: ["Topic", "daily"],
+  blogs: ["Feed address", "https://example.com/feed.xml", "https://\\S+"],
+  github: ["Repository", "owner/name", "[\\w.-]+/[\\w.-]+"],
 };
 const icons = {
   youtube: "M5 5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm5 4 5 3-5 3Z",
   arxiv: "M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8m-8 4h6",
   substack: "M4 4h16M4 8h16M4 12h16v9l-8-4-8 4Z",
   hacker_news: "M3 3h18v18H3ZM8 7l4 6 4-6m-4 6v5",
+  hf_papers: "M5 3h14v18H5ZM9 8h6M9 12h6M9 16h4",
+  blogs: "M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16M5 19h.01",
+  github: "M9 19c-4 1.5-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21",
 };
 
 const draftsByDomain = new Map();
@@ -142,6 +148,8 @@ function renderCard(source, domain, hasDiscovery) {
   header.setAttribute("aria-controls", body.id);
   header.querySelector("strong").textContent = name;
   card.querySelector(".source-icon").append(icon(provider));
+  // Daily Papers is one fixed feed, so there is nothing to add.
+  if (provider === "hf_papers") card.querySelector(".source-add").hidden = true;
   form.querySelector("label span").textContent = label;
   targetInput.placeholder = placeholder;
   targetInput.addEventListener("input", () => targetInput.setCustomValidity(""));

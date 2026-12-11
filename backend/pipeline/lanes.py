@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -12,6 +13,8 @@ from .ranking import Candidate, matching_topics
 # A video returned by one of the domain's concept searches was already judged relevant by
 # the search engine, even when the title shares no words with the concept terms.
 SEARCH_PRIOR = 0.25
+# A curated source was picked for the domain, so its items start with some relevance.
+CURATED_PRIOR = 0.25
 ANCHOR_MISS_NOISE = 0.4
 BLOCKED_TERM_NOISE = 0.6
 
@@ -23,6 +26,7 @@ class RankingContext:
     topics: dict[str, list[str]]
     history: dict[tuple[str, str], SeenInfo]
     target_names: dict[str, str]
+    curated: frozenset[str] = frozenset()  # IDs of pre-vetted pool targets
 
     @classmethod
     def build(
@@ -33,9 +37,17 @@ class RankingContext:
         history: dict[tuple[str, str], SeenInfo],
         target_names: dict[str, str],
         default_slots: int,
+        curated: frozenset[str] = frozenset(),
     ) -> Self:
         # A domain without lanes still gets a sensible single list.
-        return cls(lanes or [fallback_lane(default_slots)], quality, topics, history, target_names)
+        return cls(
+            lanes or [fallback_lane(default_slots)],
+            quality,
+            topics,
+            history,
+            target_names,
+            curated,
+        )
 
 
 def fallback_lane(slots: int) -> Lane:
@@ -55,15 +67,18 @@ class _Entry:
     matched: list[str]
     noise: float
     repeat: float
+    curated: bool = False
     engagement: float = 0.5
     scores: dict[str, float] = field(default_factory=dict)
 
 
-def _prepare(candidate: Candidate, ctx: RankingContext) -> _Entry | None:
+def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry | None:
     """Apply the gates. Returns None when the item should not be shown at all."""
     quality = ctx.quality
     item = candidate.item
-    followed = bool(candidate.targets)
+    # Only a source the reader chose counts as followed. A curated pool faces the gates.
+    followed = bool(candidate.targets - ctx.curated)
+    curated = bool(candidate.targets) and not followed
     text = f"{item.title} {item.snippet or ''}"
     if "#shorts" in text.casefold():
         return None
@@ -76,7 +91,19 @@ def _prepare(candidate: Candidate, ctx: RankingContext) -> _Entry | None:
     if repeat is None:
         return None
 
-    off_topic = bool(quality.anchors) and not term_matches(text, quality.anchors)
+    views = item.youtube_statistics.view_count if item.youtube_statistics else None
+    if (
+        not followed
+        and quality.min_video_views
+        and views is not None
+        and views < quality.min_video_views
+        and (now - item.published_at).days >= 1
+    ):
+        return None
+
+    # A lab blog's descriptions always mention AI, so judge a curated source by its title.
+    anchor_text = item.title if curated else text
+    off_topic = bool(quality.anchors) and not term_matches(anchor_text, quality.anchors)
     # Titles only: a long description can mention a blocked term in passing.
     blocked = bool(term_matches(item.title, quality.negatives))
     hype = hype_score(item.title, quality.hype_patterns)
@@ -89,8 +116,10 @@ def _prepare(candidate: Candidate, ctx: RankingContext) -> _Entry | None:
     relevance = min(1.0, 0.5 * len(in_title) + 0.25 * len(in_snippet - in_title))
     if candidate.discovery_position is not None:
         relevance = min(1.0, relevance + SEARCH_PRIOR)
+    if curated:
+        relevance = min(1.0, relevance + CURATED_PRIOR)
     matched = [topic for topic in ctx.topics if topic in in_title | in_snippet]
-    return _Entry(candidate, followed, relevance, matched, noise, repeat)
+    return _Entry(candidate, followed, relevance, matched, noise, repeat, curated)
 
 
 def _raw_engagement(item: ContentItem, now: datetime) -> float | None:
@@ -189,22 +218,52 @@ def _fill(
     return sorted(picked, key=lambda entry: entry.scores[lane.id], reverse=True)
 
 
+POINTS_LABEL = {"hacker_news": "points on Hacker News", "hf_papers": "upvotes on Hugging Face"}
+_ARXIV_ID = re.compile(r"\d{4}\.\d{4,5}")
+
+
+def _paper_id(item: ContentItem) -> str | None:
+    if item.provider not in ("arxiv", "hf_papers"):
+        return None
+    found = _ARXIV_ID.search(item.external_id) or _ARXIV_ID.search(str(item.url))
+    return found.group(0) if found else None
+
+
+def _drop_duplicate_papers(entries: list[_Entry]) -> list[_Entry]:
+    """One paper can arrive from arXiv and Hugging Face. Keep the one with upvotes."""
+    best: dict[str, _Entry] = {}
+    for entry in entries:
+        key = _paper_id(entry.candidate.item)
+        if key is not None and (key not in best or entry.candidate.item.provider == "hf_papers"):
+            best[key] = entry
+    return [
+        entry
+        for entry in entries
+        if (key := _paper_id(entry.candidate.item)) is None or best[key] is entry
+    ]
+
+
+def _source_name(entry: _Entry, ctx: RankingContext, *, curated: bool) -> str | None:
+    wanted = (
+        entry.candidate.targets & ctx.curated if curated else entry.candidate.targets - ctx.curated
+    )
+    return next((ctx.target_names[t] for t in sorted(wanted) if t in ctx.target_names), None)
+
+
 def _reasons(entry: _Entry, ctx: RankingContext) -> list[str]:
+    # The first reason always says how the item reached the feed. The web UI reads it.
     item = entry.candidate.item
     if entry.followed:
-        name = next(
-            (
-                ctx.target_names[target]
-                for target in sorted(entry.candidate.targets)
-                if target in ctx.target_names
-            ),
-            None,
-        )
+        name = _source_name(entry, ctx, curated=False)
         reasons = [f"You follow {name}" if name else "From a source you follow"]
+    elif entry.curated:
+        name = _source_name(entry, ctx, curated=True)
+        reasons = [f"From {name}" if name else "From a curated source"]
     else:
         reasons = [f"Discovery · {item.discovery_topic}" if item.discovery_topic else "Discovery"]
-    if item.signals and item.signals.points is not None:
-        reasons.append(f"{item.signals.points:,} points on Hacker News")
+    label = POINTS_LABEL.get(item.provider)
+    if label and item.signals and item.signals.points is not None:
+        reasons.append(f"{item.signals.points:,} {label}")
     if entry.matched:
         reasons.append("Covers " + ", ".join(entry.matched[:2]))
     return reasons
@@ -222,7 +281,9 @@ def allocate(
     research is not starved by broader lanes. Results come back in lane order, and every
     item carries its lane and the reasons it was chosen.
     """
-    entries = [entry for candidate in candidates if (entry := _prepare(candidate, ctx))]
+    entries = _drop_duplicate_papers(
+        [entry for candidate in candidates if (entry := _prepare(candidate, ctx, now))]
+    )
     _apply_engagement(entries, now)
     eligible: dict[str, list[_Entry]] = {}
     for lane in ctx.lanes:

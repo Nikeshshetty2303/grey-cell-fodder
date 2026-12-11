@@ -1,0 +1,268 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+from fastapi.testclient import TestClient
+
+from backend.config.domains import Lane, LaneWeights, QualityConfig
+from backend.main import app
+from backend.model.content import ContentItem, ItemSignals
+from backend.model.sources import SourceTarget
+from backend.pipeline.lanes import RankingContext, allocate
+from backend.pipeline.ranking import Candidate
+from backend.sources.blogs import blog_feed_url, fetch_blog
+from backend.sources.github import MAX_RELEASES, fetch_github_releases
+from backend.sources.hf_papers import fetch_hf_papers
+
+NOW = datetime(2026, 12, 11, tzinfo=UTC)
+
+
+def target(kind: str = "feed", **kwargs: object) -> SourceTarget:
+    return SourceTarget.model_validate(
+        {"id": "t", "name": "Source", "kind": kind, "target": "x", **kwargs}
+    )
+
+
+def transport(body: str | bytes | list[object], seen: list[httpx.Request]) -> httpx.MockTransport:
+    def respond(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if isinstance(body, list):
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, content=body)
+
+    return httpx.MockTransport(respond)
+
+
+class HuggingFacePapersTest(IsolatedAsyncioTestCase):
+    async def test_reads_upvotes_comments_and_the_ai_summary(self) -> None:
+        seen: list[httpx.Request] = []
+        entries = [
+            {
+                "paper": {
+                    "id": "2612.00001",
+                    "title": "Evaluating agents",
+                    "submittedOnDailyAt": "2026-12-10T08:00:00.000Z",
+                    "upvotes": 42,
+                    "ai_summary": "A short machine summary.",
+                    "summary": "The long abstract.",
+                },
+                "numComments": 3,
+            },
+            {"paper": {"title": "No identifier"}},
+            "not an entry",
+        ]
+        async with httpx.AsyncClient(transport=transport(entries, seen)) as client:
+            items = await fetch_hf_papers(target(fetch_limit=500), client)
+
+        self.assertEqual(seen[0].url.params["limit"], "100")
+        self.assertEqual([item.external_id for item in items], ["2612.00001"])
+        paper = items[0]
+        self.assertEqual(paper.provider, "hf_papers")
+        self.assertEqual(str(paper.url), "https://huggingface.co/papers/2612.00001")
+        self.assertEqual(paper.snippet, "A short machine summary.")
+        self.assertEqual(paper.signals, ItemSignals(points=42, comments=3))
+
+
+RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Blog</title>
+<item><title>Serving models faster</title><link>https://example.com/a</link>
+<pubDate>Wed, 10 Dec 2026 10:00:00 GMT</pubDate><description>Notes</description></item>
+<item><title>Undated post</title><link>https://example.com/b</link></item>
+</channel></rss>"""
+
+ATOM = """<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Releases</title>{}</feed>"""
+ENTRY = (
+    "<entry><id>tag:github.com,2008:Repository/1/{tag}</id><title>{tag}</title>"
+    '<link href="https://github.com/o/r/releases/tag/{tag}"/>'
+    "<updated>2026-12-0{day}T10:00:00Z</updated>"
+    '<content type="html">Release notes for {tag}</content></entry>'
+)
+
+
+class BlogAndReleaseTest(IsolatedAsyncioTestCase):
+    async def test_blog_feeds_skip_entries_without_a_date(self) -> None:
+        async with httpx.AsyncClient(transport=transport(RSS, [])) as client:
+            items = await fetch_blog(target(target="https://example.com/feed.xml"), client)
+
+        self.assertEqual([item.title for item in items], ["Serving models faster"])
+        self.assertEqual((items[0].provider, items[0].content_type), ("blogs", "article"))
+
+    async def test_releases_use_the_update_time_and_are_capped_per_repository(self) -> None:
+        seen: list[httpx.Request] = []
+        entries = "".join(ENTRY.format(tag=f"v1.{day}", day=day) for day in range(1, 6))
+        async with httpx.AsyncClient(transport=transport(ATOM.format(entries), seen)) as client:
+            items = await fetch_github_releases(
+                target(name="vLLM", target="vllm-project/vllm", fetch_limit=30), client
+            )
+
+        self.assertEqual(seen[0].url.path, "/vllm-project/vllm/releases.atom")
+        self.assertEqual(len(items), MAX_RELEASES)
+        self.assertEqual(items[0].title, "vLLM v1.5 released")
+        self.assertEqual(items[0].content_type, "repository")
+        self.assertEqual(items[0].snippet, "Release notes for v1.5")
+        self.assertGreater(items[0].published_at, items[1].published_at)
+
+    async def test_a_repository_must_look_like_owner_slash_name(self) -> None:
+        async with httpx.AsyncClient(transport=transport(b"", [])) as client:
+            for bad in ["vllm", "../etc/passwd", "a/b/c", "owner/na me"]:
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    await fetch_github_releases(target(target=bad), client)
+
+
+class FeedAddressTest(TestCase):
+    def test_only_public_https_feeds_are_accepted(self) -> None:
+        self.assertEqual(
+            blog_feed_url("https://example.com/feed.xml"), "https://example.com/feed.xml"
+        )
+        for bad in [
+            "http://example.com/feed.xml",
+            "https://127.0.0.1/feed",
+            "https://localhost/feed",
+            "https://intranet/feed",
+            "https://printer.local/feed",
+            "https://user:secret@example.com/feed",
+            "https://example.com:8443/feed",
+            "feed.xml",
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                blog_feed_url(bad)
+
+
+def candidate(
+    external_id: str,
+    title: str,
+    *,
+    provider: str = "blogs",
+    targets: set[str] | None = None,
+    **kwargs: object,
+) -> Candidate:
+    item = ContentItem.model_validate(
+        {
+            "provider": provider,
+            "external_id": external_id,
+            "content_type": "paper" if provider in ("arxiv", "hf_papers") else "article",
+            "title": title,
+            "url": f"https://example.com/{external_id}",
+            "published_at": NOW - timedelta(days=0.5),
+            **kwargs,
+        }
+    )
+    return Candidate(item, {("id", external_id)}, targets=targets or set())
+
+
+def context(lane: Lane, curated: frozenset[str] = frozenset()) -> RankingContext:
+    quality = QualityConfig(anchors=["agents", "evals"])
+    return RankingContext.build(
+        [lane], quality, {"Agents": ["agents"]}, {}, {"pool": "Lab blog", "me": "Me"}, 10, curated
+    )
+
+
+class CuratedPoolTest(TestCase):
+    lane = Lane(id="all", name="All", slots=10, min_relevance=0.25, weights=LaneWeights(trust=1.0))
+
+    def test_a_curated_source_faces_the_gates_and_says_where_it_came_from(self) -> None:
+        on_topic = candidate("on", "New ideas for agents", targets={"pool"})
+        off_topic = candidate("off", "A new GPU for gaming", targets={"pool"})
+
+        selected = allocate(
+            [on_topic, off_topic], context(self.lane, curated=frozenset({"pool"})), NOW, {}
+        )
+
+        self.assertEqual([c.item.title for c in selected], ["New ideas for agents"])
+        self.assertEqual(selected[0].item.reasons[0], "From Lab blog")
+
+    def test_a_lab_blog_is_judged_by_its_title_not_its_description(self) -> None:
+        promo = candidate(
+            "promo",
+            "Investing in our city",
+            targets={"pool"},
+            snippet="We build AI agents for all.",
+        )
+        on_topic = candidate("topic", "Better evals for agents", targets={"pool"})
+
+        selected = allocate(
+            [promo, on_topic], context(self.lane, curated=frozenset({"pool"})), NOW, {}
+        )
+
+        self.assertEqual([c.item.external_id for c in selected], ["topic"])
+
+    def test_a_curated_item_clears_the_relevance_floor_without_a_topic_match(self) -> None:
+        plain = candidate("plain", "Better evals in practice", targets={"pool"})
+        found = candidate("found", "Better evals in practice")
+
+        selected = allocate(
+            [plain, found], context(self.lane, curated=frozenset({"pool"})), NOW, {}
+        )
+
+        # Discoveries need a topic match for this lane. A curated pick starts with some.
+        self.assertEqual([c.item.external_id for c in selected], ["plain"])
+
+    def test_a_followed_source_is_not_treated_as_a_pool(self) -> None:
+        mine = candidate("mine", "A quiet weekend", targets={"me"})
+
+        selected = allocate([mine], context(self.lane, curated=frozenset({"pool"})), NOW, {})
+
+        self.assertEqual(selected[0].item.reasons[0], "You follow Me")
+
+    def test_one_paper_from_arxiv_and_hugging_face_appears_once_with_its_upvotes(self) -> None:
+        lane = Lane(id="r", name="Research", slots=5, weights=LaneWeights(relevance=1.0))
+        arxiv = candidate("http://arxiv.org/abs/2612.00001v1", "Agents evals", provider="arxiv")
+        hugging = candidate(
+            "2612.00001",
+            "Agents evals",
+            provider="hf_papers",
+            targets={"pool"},
+            signals={"points": 42},
+        )
+        other = candidate("2612.00002", "Other agents paper", provider="arxiv")
+
+        selected = allocate(
+            [arxiv, hugging, other], context(lane, curated=frozenset({"pool"})), NOW, {}
+        )
+
+        self.assertCountEqual(
+            [(c.item.provider, c.item.external_id) for c in selected],
+            [("hf_papers", "2612.00001"), ("arxiv", "2612.00002")],
+        )
+        hugging_item = next(c.item for c in selected if c.item.provider == "hf_papers")
+        self.assertIn("42 upvotes on Hugging Face", hugging_item.reasons)
+
+
+class CustomTargetTest(TestCase):
+    def test_new_providers_validate_the_targets_a_reader_adds(self) -> None:
+        def preferences(provider: str, address: str) -> dict[str, object]:
+            custom = [{"id": str(uuid4()), "name": "Mine", "target": address}]
+            return {"revision": 0, "providers": {provider: {"custom": custom}}}
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            put = client.put
+            self.assertEqual(
+                put(
+                    "/api/feed/preferences", json=preferences("blogs", "http://x.com/f")
+                ).status_code,
+                422,
+            )
+            self.assertEqual(
+                put("/api/feed/preferences", json=preferences("github", "not a repo")).status_code,
+                422,
+            )
+            self.assertEqual(
+                put("/api/feed/preferences", json=preferences("hf_papers", "daily")).status_code,
+                422,
+            )
+            accepted = put(
+                "/api/feed/preferences", json=preferences("blogs", "https://example.com/feed")
+            )
+            self.assertEqual(accepted.status_code, 200, accepted.text)
+            second = {
+                **preferences("github", "owner/name"),
+                "revision": accepted.json()["revision"],
+            }
+            self.assertEqual(put("/api/feed/preferences", json=second).status_code, 200)

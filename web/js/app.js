@@ -7,9 +7,9 @@ import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderLaneFeed, renderLaneTabs, laneGroups, coverageNotes, renderSavedFeed,
   updateSaveButton, retrievalDetails,
-} from "./render.js?v=briefing";
-import { providerName, runTime, plural } from "./format.js?v=briefing";
-import { showSources, sourceSettings } from "./sources.js?v=run-details";
+} from "./render.js?v=sources";
+import { providerName, runTime, plural } from "./format.js?v=sources";
+import { showSources, sourceSettings } from "./sources.js?v=sources";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
 import { showConcepts } from "./concepts.js?v=concept-search-order";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";

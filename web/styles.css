@@ -398,6 +398,10 @@ a { color: inherit; }
   color: var(--accent-brand); background: color-mix(in srgb, var(--accent-brand) 10%, transparent);
   border-color: color-mix(in srgb, var(--accent-brand) 45%, var(--surface));
 }
+.badge.curated {
+  color: var(--accent-new);
+  border-color: color-mix(in srgb, var(--accent-new) 40%, var(--surface));
+}
 .badge.discovered {
   color: var(--accent-discovery);
   border-color: color-mix(in srgb, var(--accent-discovery) 40%, var(--surface));

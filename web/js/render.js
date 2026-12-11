@@ -1,6 +1,6 @@
 import {
   providerName, timeAgo, runTime, cleanSnippet, compactCount, durationLabel, safeUrl, plural,
-} from "./format.js?v=briefing";
+} from "./format.js?v=sources";
 import { itemKey } from "./store.js?v=provider-limits";
 
 // All DOM is built with textContent / setAttribute, never innerHTML, since
@@ -144,6 +144,9 @@ function sourceBadge(it) {
       text: FOLLOW.test(first) ? `Following ${name}` : "Following",
     });
   }
+  if (first.startsWith("From ")) {
+    return el("span", { class: "badge curated", title: tip, text: first });
+  }
   if (first || it.discovery_topic) {
     return el("span", {
       class: "badge discovered", title: tip || it.discovery_topic,
@@ -155,8 +158,10 @@ function sourceBadge(it) {
 
 function signals(it) {
   const parts = [];
-  const points = it.signals?.points ?? Number((/([\d,]+) points/.exec((it.reasons ?? []).join(" ")) ?? [])[1]?.replace(/,/g, ""));
-  if (Number.isFinite(points) && points > 0) parts.push(`${compactCount(points)} points`);
+  const match = /([\d,]+) (?:points|upvotes)/.exec((it.reasons ?? []).join(" "));
+  const points = it.signals?.points ?? Number(match?.[1]?.replace(/,/g, ""));
+  const unit = it.provider === "hf_papers" ? "upvote" : "point";
+  if (Number.isFinite(points) && points > 0) parts.push(`${compactCount(points)} ${unit}${points === 1 ? "" : "s"}`);
   const views = it.youtube_statistics?.view_count;
   if (Number.isInteger(views)) parts.push(`${compactCount(views)} views`);
   const seconds = it.signals?.duration_seconds;

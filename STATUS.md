@@ -16,7 +16,7 @@
 - [x] Monochrome reading layout with Feed, Saved, Settings, and Run history, ambient neural animation, and muted accents
 - [x] Domain selector and Sources settings for domain-specific targets, limits, and discovery
 - [x] Substack target entry accepts profile links, publication slugs, and custom-domain URLs
-- [x] Providers ship without built-in targets. Add and keep targets in Sources
+- [x] Providers for people you follow ship without targets. Add and keep those in Sources
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
@@ -31,6 +31,7 @@
 - [x] Config-driven intent lanes per domain (What's new, Learn, Research, Articles for AI Engineering), each with its own freshness, maximum age, and followed/discovery split (ADR 0021)
 - [x] Quality gates: anchor and negative terms, hype patterns, Hacker News points floor, YouTube Shorts and stats before ranking, and no repeats of opened, saved, rated, or stale items
 - [x] Every feed item shows why it was chosen; thumbs up and down with a reason are stored per run, position, and lane
+- [x] Curated source pools with no key: Hugging Face Daily Papers, lab and expert blog feeds, and GitHub releases for vLLM, Transformers, and MCP. Each target can be switched off in Settings (ADR 0022)
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
 
 ## Next (in order)
@@ -69,6 +70,7 @@
 - YouTube concept searches supply candidates; the search order is one input to relevance. Stats
   and duration are fetched for every candidate before ranking and omitted from stored runs and
   bookmarks. See ADRs 0018 and 0021.
+- alphaXiv is not added: it has no public feed, only an MCP server that needs an API key from you. See ADR 0022.
 - Lanes, gates, and thresholds are config in `backend/config/domains.json`. Another domain
   defines its own lanes and terms there. See ADR 0021.
 - Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
