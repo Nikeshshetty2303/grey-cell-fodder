@@ -36,6 +36,9 @@ written to `backend/data/persona/<domain>.md`; edit its "What I want" section.
 Optional: set `TAVILY_SEARCH_ENABLED=true` and `TAVILY_API_KEY` for public Substack discovery
 (ADR 0015). Set `GCF_DB_PATH` to use a SQLite file other than `backend/data/feed.sqlite3`.
 
+**Run it on localhost only.** The API has no authentication and spends your API keys' quotas,
+so keep the server bound to `127.0.0.1` (the `just dev` default) and do not expose it.
+
 ## Layout
 
 ```
