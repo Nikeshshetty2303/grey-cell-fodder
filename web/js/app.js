@@ -5,13 +5,14 @@ import {
 } from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-  renderSavedFeed, updateSaveButton, retrievalDetails,
-} from "./render.js?v=concept-search-order";
+  renderLaneFeed, renderSavedFeed, updateSaveButton, retrievalDetails,
+} from "./render.js?v=lanes";
 import { providerName, runTime, plural } from "./format.js";
 import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
 import { showConcepts } from "./concepts.js?v=concept-search-order";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
+import { loadRatings, ratingFor, sendRating } from "./ratings.js?v=lanes";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -103,7 +104,11 @@ function paint() {
       document.getElementById(`bucket-${p}`).previousElementSibling.focus();
     },
   };
-  if ((run.discover ?? run.discoverAI) && state.filter === "all") {
+  if (run.items.some((item) => item.lane)) {
+    // Runs ranked into lanes read by intent. Older runs keep the provider view below.
+    const shown = state.filter === "all" ? run.items : run.items.filter((item) => item.provider === state.filter);
+    renderLaneFeed(ui.buckets, shown, domains[state.domain]?.lanes ?? [], feedOptions);
+  } else if ((run.discover ?? run.discoverAI) && state.filter === "all") {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
   }
   else renderBuckets(ui.buckets, groups, feedOptions);
@@ -157,6 +162,19 @@ function itemOptions(surface, runId = null) {
     onSave(item, position, button) {
       toggleSavedItem(domain, item, { ...context, position }, button);
     },
+    // Ratings apply to the feed only. Saved items were already judged worth keeping.
+    ...(surface === "feed" ? {
+      rating: (item) => ratingFor(domain, item),
+      async onRate(item, position, verdict, reason) {
+        ui.feedbackStatus.textContent = "";
+        try {
+          await sendRating(domain, item, verdict, reason, { run_id: runId, position });
+        } catch (error) {
+          if (state.domain === domain) ui.feedbackStatus.textContent = "Could not record your rating. Try again.";
+          throw error;
+        }
+      },
+    } : {}),
   };
 }
 
@@ -307,6 +325,9 @@ async function changeDomain(domain) {
   ui.historyStatus.textContent = state.historyBusy ? "Loading saved runs…" : "";
   ui.feedbackStatus.textContent = "";
   loadLibrary(domain);
+  loadRatings(domain).then(() => { if (state.domain === domain) paint(); }).catch(() => {
+    if (state.domain === domain) ui.feedbackStatus.textContent = "Could not load your ratings.";
+  });
   updateDiscovery(false);
   selectSourcePreferences(domain).then((setup) => {
     if (request !== historyRequest) return;

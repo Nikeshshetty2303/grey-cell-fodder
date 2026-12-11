@@ -9,8 +9,7 @@ from ..model.content import ContentItem
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 
-RANKER_VERSION = "phase0-v1"
-YOUTUBE_DISCOVERY_RANKER_VERSION = "phase0-youtube-native-v1"
+RANKER_VERSION = "lanes-v1"
 
 
 class RunItem(ContentItem):
@@ -35,8 +34,11 @@ def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, 
     item_id = db.execute(
         "SELECT id FROM feed_items WHERE provider = ? AND external_id = ?", key
     ).fetchone()[0]
-    # Keep archived display fields without retaining the live YouTube count snapshot.
-    version = (item_id, item.model_dump_json(exclude={"youtube_statistics"}))
+    # Keep archived display fields without the live counts or the per-run ranking output.
+    version = (
+        item_id,
+        item.model_dump_json(exclude={"youtube_statistics", "signals", "lane", "reasons"}),
+    )
     db.execute(
         "INSERT INTO feed_item_versions (item_id, content) VALUES (?, ?) ON CONFLICT DO NOTHING",
         version,
@@ -89,7 +91,7 @@ def save_run(
                 run.at.isoformat(),
                 discover,
                 json.dumps(coverage),
-                YOUTUBE_DISCOVERY_RANKER_VERSION if youtube_trace else RANKER_VERSION,
+                RANKER_VERSION,
                 youtube_trace.model_dump_json() if youtube_trace else None,
             ),
         ).lastrowid
@@ -98,9 +100,10 @@ def save_run(
             is_new = previous is not None and key not in previous_items
             _, version_id = store_item_version(db, item)
             db.execute(
-                """INSERT INTO feed_run_items (run_sequence, position, version_id, is_new)
-                   VALUES (?, ?, ?, ?)""",
-                (sequence, position, version_id, is_new),
+                """INSERT INTO feed_run_items
+                   (run_sequence, position, version_id, is_new, lane, reasons)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (sequence, position, version_id, is_new, item.lane, json.dumps(item.reasons)),
             )
             run.items.append(RunItem(**item.model_dump(), is_new=is_new))
     return run
@@ -109,7 +112,8 @@ def save_run(
 def list_runs(domain: str) -> list[SavedRun]:
     with database() as db:
         rows = db.execute(
-            """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, v.content, ri.is_new
+            """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, v.content,
+                      ri.is_new, ri.lane, ri.reasons
                FROM feed_runs r
                LEFT JOIN feed_run_items ri ON ri.run_sequence = r.sequence
                LEFT JOIN feed_item_versions v ON v.id = ri.version_id
@@ -133,7 +137,14 @@ def list_runs(domain: str) -> list[SavedRun]:
                 )
                 runs[run.id] = run
             if row["content"] is not None:
-                run.items.append(RunItem(**json.loads(row["content"]), is_new=bool(row["is_new"])))
+                run.items.append(
+                    RunItem(
+                        **json.loads(row["content"]),
+                        is_new=bool(row["is_new"]),
+                        lane=row["lane"],
+                        reasons=json.loads(row["reasons"]) if row["reasons"] else [],
+                    )
+                )
         return list(runs.values())
 
 
@@ -145,7 +156,8 @@ def clear_runs(domain: str) -> None:
             """DELETE FROM feed_item_versions AS v
                WHERE NOT EXISTS (SELECT 1 FROM feed_run_items WHERE version_id = v.id)
                  AND NOT EXISTS (SELECT 1 FROM feed_saved_items WHERE version_id = v.id)
-                 AND NOT EXISTS (SELECT 1 FROM feed_feedback WHERE version_id = v.id)"""
+                 AND NOT EXISTS (SELECT 1 FROM feed_feedback WHERE version_id = v.id)
+                 AND NOT EXISTS (SELECT 1 FROM feed_ratings WHERE version_id = v.id)"""
         )
         db.execute(
             """DELETE FROM feed_items AS i

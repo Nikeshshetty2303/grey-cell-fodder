@@ -11,47 +11,14 @@ from pydantic import HttpUrl
 
 from backend.config.domains import YouTubeConcept
 from backend.main import app
-from backend.model.content import ContentItem, YouTubeStatistics
+from backend.model.content import ContentItem, VideoDetails, YouTubeStatistics
 from backend.model.sources import SourceTarget
 from backend.model.youtube_discovery import YouTubeTrace
-from backend.pipeline.ranking import select_provider_items
 from backend.pipeline.refresh import FETCHERS
 from backend.pipeline.youtube_discovery import plan_queries
 
 
 class YouTubeConceptTest(TestCase):
-    def test_allocation_reserves_slots_after_deduplication_and_backfills(self) -> None:
-        now = datetime.now(UTC)
-
-        def make(key: str) -> ContentItem:
-            return ContentItem(
-                provider="youtube",
-                external_id=key,
-                title=key,
-                url=HttpUrl(f"https://www.youtube.com/watch?v={key}"),
-                published_at=now,
-                content_type="video",
-            )
-
-        selected = [(f"channel-{i}", [make(f"s{i}")]) for i in range(6)]
-        discovered = [(make("s0"), "Topic"), *[(make(f"d{i}"), "Topic") for i in range(10)]]
-        for saved, found, limit, expected in [
-            (selected, discovered, 10, (3, 7)),
-            (selected[:1], discovered, 10, (1, 9)),
-            (selected, discovered[:2], 6, (5, 1)),
-            ([], discovered, 10, (0, 10)),
-            (selected, discovered, 2, (1, 1)),
-            (selected, discovered, 1, (1, 0)),
-        ]:
-            with self.subTest(limit=limit, expected=expected):
-                results, coverage = select_provider_items(
-                    saved, found, {}, now, limit, selected_share=30
-                )
-                saved_count = sum(bool(candidate.targets) for candidate in results)
-                self.assertEqual((saved_count, len(results) - saved_count), expected)
-                self.assertEqual(coverage, (saved_count, len(saved)))
-                self.assertEqual(len({c.item.external_id for c in results}), len(results))
-
     def test_queries_rotate_and_identical_phrases_keep_both_concepts(self) -> None:
         concepts = [
             YouTubeConcept(name="Evaluation", phrases=["eval walkthrough", "LLM testing"]),
@@ -127,9 +94,15 @@ class YouTubeConceptTest(TestCase):
             ),
             patch.dict(FETCHERS, {"youtube": fetch}),
             patch(
-                "backend.pipeline.refresh.fetch_youtube_statistics",
-                return_value={"agents": YouTubeStatistics(view_count=150, like_count=0)},
-            ) as fetch_statistics,
+                "backend.pipeline.refresh.fetch_youtube_details",
+                return_value={
+                    "agents": VideoDetails(
+                        statistics=YouTubeStatistics(view_count=150, like_count=0)
+                    )
+                },
+            ) as fetch_details,
+            # This test is about concepts and evidence, not about repeats across runs.
+            patch("backend.api.feed.seen_history", return_value={}),
             TestClient(app) as client,
         ):
             saved = client.put("/api/feed/preferences", json={"revision": 0, "concepts": concepts})
@@ -158,13 +131,14 @@ class YouTubeConceptTest(TestCase):
             self.assertEqual(overlap["queries"], ["agents", "inference"])
             self.assertTrue(overlap["shown"])
             self.assertEqual(len(run["items"]), 3)
-            self.assertEqual(
+            self.assertCountEqual(
                 [entry["external_id"] for entry in run["items"] if entry["discovery_topic"]],
                 ["agents", "inference"],
             )
-            fetch_statistics.assert_awaited_once()
+            fetch_details.assert_awaited_once()
+            # Ranking needs details for every candidate, not just the ones that end up shown.
             self.assertCountEqual(
-                fetch_statistics.call_args.args[0], ["picked", "agents", "inference"]
+                fetch_details.call_args.args[0], ["picked", "agents", "inference", "shared"]
             )
             agents = next(entry for entry in run["items"] if entry["external_id"] == "agents")
             self.assertEqual(

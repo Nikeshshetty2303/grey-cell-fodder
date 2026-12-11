@@ -4,11 +4,13 @@
 
 ```
 GET https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=N&query=...
+    &numericFilters=created_at_i>{14 days ago},points>={min_points}
 ```
 
 Saved targets and discovery queries both use this endpoint. `query` is the target's search
 text (for example `LLM` or `AI agents`, from `backend/config/domains.json`), and `hitsPerPage`
-is the target's fetch limit. No key is needed.
+is the target's fetch limit. Stories must be from the last 14 days. Discovery queries also
+require the domain's `min_hn_points` (20 for AI Engineering). No key is needed.
 
 The original plan read the Algolia front page (`tags=front_page`). The code does not use it.
 Do **not** use the Firebase API (`/v0/topstories.json` + one request per item): that is 60+
@@ -16,7 +18,8 @@ requests for the same data.
 
 ## Fields used
 
-`objectID`, `title`, `created_at`. Items without a title or creation time are dropped.
+`objectID`, `title`, `created_at`, `points`, `num_comments`. Items without a title or
+creation time are dropped.
 
 ## Mapping
 
@@ -26,7 +29,8 @@ requests for the same data.
   discussion page. The story's own `url` is not stored yet, so the plan's mapping is not
   followed.
 - `published_at` = `created_at`
-- Points and comment counts are not fetched or stored yet.
+- `signals.points` and `signals.comments` rank the item and appear in its reasons. They are live
+  only and are not archived with the item.
 
 ## Quirks
 

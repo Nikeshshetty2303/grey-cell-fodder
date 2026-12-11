@@ -32,7 +32,6 @@ def select_provider_items(
     now: datetime,
     limit: int | None,
     *,
-    selected_share: int | None = None,
     preserve_discovery_order: bool = False,
 ) -> tuple[list[Candidate], tuple[int, int]]:
     candidates: list[Candidate] = []
@@ -84,39 +83,18 @@ def select_provider_items(
     if limit is None or len(candidates) <= limit:
         return candidates, (total_targets, total_targets)
 
-    selected_budget = limit
-    if selected_share is not None:
-        selected_count = sum(bool(candidate.targets) for candidate in candidates)
-        discovery_count = len(candidates) - selected_count
-        # Round to the nearest slot, keeping both lanes when both can contribute.
-        reserve = 1 if limit == 1 else min(limit - 1, max(1, (limit * selected_share + 50) // 100))
-        selected_budget = min(selected_count, max(reserve, limit - discovery_count))
-
     uncovered = {target for target, items in usual if items}
     selected: set[int] = set()
     # Reserve slots for coverage first, breaking ties in favor of the higher ranked item.
-    while uncovered and len(selected) < selected_budget:
+    while uncovered and len(selected) < limit:
         best = max(
             range(len(candidates)), key=lambda index: len(candidates[index].targets & uncovered)
         )
         selected.add(best)
         uncovered.difference_update(candidates[best].targets)
 
-    if selected_share is None:
-        remaining = [index for index in range(len(candidates)) if index not in selected]
-        selected.update(remaining[: limit - len(selected)])
-    else:
-        remaining_selected = [
-            index
-            for index, candidate in enumerate(candidates)
-            if candidate.targets and index not in selected
-        ]
-        selected.update(remaining_selected[: selected_budget - len(selected)])
-        discovery = sorted(
-            (index for index, candidate in enumerate(candidates) if not candidate.targets),
-            key=lambda index: discovery_order(candidates[index]),
-        )
-        selected.update(discovery[: limit - selected_budget])
+    remaining = [index for index in range(len(candidates)) if index not in selected]
+    selected.update(remaining[: limit - len(selected)])
     return (
         [candidate for index, candidate in enumerate(candidates) if index in selected],
         (total_targets - len(uncovered), total_targets),
@@ -125,7 +103,3 @@ def select_provider_items(
 
 def rank_key(candidate: Candidate) -> tuple[float, datetime]:
     return candidate.score, candidate.item.published_at
-
-
-def discovery_order(candidate: Candidate) -> int:
-    return candidate.discovery_position if candidate.discovery_position is not None else 0

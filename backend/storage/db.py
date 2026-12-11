@@ -82,6 +82,24 @@ MIGRATIONS = (
             position INTEGER NOT NULL
         )""",
     ),
+    (
+        "ALTER TABLE feed_run_items ADD COLUMN lane TEXT",
+        "ALTER TABLE feed_run_items ADD COLUMN reasons TEXT",
+        """CREATE TABLE feed_ratings (
+            id TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            verdict TEXT NOT NULL CHECK (verdict IN ('up', 'down')),
+            reason TEXT,
+            version_id INTEGER NOT NULL REFERENCES feed_item_versions(id),
+            run_id TEXT NOT NULL,
+            position INTEGER NOT NULL CHECK (position > 0),
+            lane TEXT,
+            ranker_version TEXT NOT NULL,
+            at TEXT NOT NULL,
+            PRIMARY KEY (domain, id)
+        )""",
+        "CREATE INDEX feed_ratings_by_version ON feed_ratings (version_id)",
+    ),
 )
 
 

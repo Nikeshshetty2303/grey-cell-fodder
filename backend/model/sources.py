@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, PositiveInt
+from pydantic import BaseModel, Field, NonNegativeInt, PositiveInt
 
 USER_TARGET_PREFIX = "user:"
 
@@ -18,6 +18,7 @@ class SourceTarget(BaseModel):
     fetch_limit: PositiveInt = 10
     enabled: bool = True
     youtube_search_order: YouTubeSearchOrder = "relevance"
+    min_points: NonNegativeInt = 0  # Hacker News only: skip stories below this score
 
 
 class Source(BaseModel):

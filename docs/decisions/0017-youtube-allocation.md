@@ -1,5 +1,7 @@
 # 0017 — Allocate YouTube slots between selected channels and discovery
 
+**Status:** superseded by ADR 0021
+
 YouTube Discover reserves 30% of a finite provider limit for selected channels,
 rounded to the nearest slot, and the rest for discovery. If both lanes have
 eligible candidates and at least two slots are available, each lane gets at

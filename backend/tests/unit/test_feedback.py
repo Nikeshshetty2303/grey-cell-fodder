@@ -97,8 +97,8 @@ class FeedbackTest(TestCase):
                 self.assertEqual(
                     events,
                     [
-                        ("open", run.id, 3, "phase0-v1", "feed", "arxiv"),
-                        ("save", run.id, 3, "phase0-v1", "feed", "arxiv"),
+                        ("open", run.id, 3, "lanes-v1", "feed", "arxiv"),
+                        ("save", run.id, 3, "lanes-v1", "feed", "arxiv"),
                         ("unsave", run.id, 1, "saved-recent-v1", "saved", "all"),
                     ],
                 )

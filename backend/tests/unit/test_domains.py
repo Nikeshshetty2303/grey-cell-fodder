@@ -3,6 +3,7 @@ from uuid import UUID
 
 from backend.api.feed import CustomTarget, ProviderSettings, configure_sources
 from backend.config.domains import DEFAULT_DOMAIN, DomainProfile, load_domains
+from backend.pipeline.quality import hype_score
 from backend.pipeline.refresh import load_sources
 
 
@@ -18,6 +19,32 @@ class DomainProfileTest(TestCase):
         self.assertIn("LLM", profile.discovery.queries["hacker_news"].values())
         self.assertIn("cat:cs.AI OR cat:cs.LG", profile.discovery.queries["arxiv"].values())
         self.assertIn("AI agents", profile.discovery.topics)
+
+    def test_default_quality_gates_drop_headlines_written_for_clicks_but_keep_real_titles(
+        self,
+    ) -> None:
+        quality = load_domains()[DEFAULT_DOMAIN].quality
+        clicks = [
+            "Stop Building AI Agents. One Folder Helped Me Make $753,000 in 3 Months",
+            "This INSANE model just dropped!!",
+        ]
+        real = [
+            "Build a Coding Agent Harness From an Empty Loop",
+            "I deleted 90% of my harness (And It Got Better)",
+            "Amazon Just Dropped an Open-Source AI 10x Faster Than Opus",
+            "How Coding Agents Work: SWE-agent & Claude Code | Stanford CS329Z",
+        ]
+
+        for title in clicks:
+            self.assertGreaterEqual(hype_score(title, quality.hype_patterns), quality.hype_drop)
+        for title in real:
+            self.assertLess(hype_score(title, quality.hype_patterns), quality.hype_drop)
+
+    def test_default_lanes_cover_the_four_reading_intents_with_unique_ids(self) -> None:
+        lanes = load_domains()[DEFAULT_DOMAIN].lanes
+
+        self.assertEqual([lane.id for lane in lanes], ["latest", "learn", "research", "read"])
+        self.assertTrue(all(lane.max_age_days for lane in lanes if lane.id != "learn"))
 
     def test_a_provider_without_defaults_accepts_a_user_target(self) -> None:
         profile = DomainProfile(name="Example", targets={})

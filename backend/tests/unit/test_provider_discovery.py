@@ -1,4 +1,6 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -11,34 +13,54 @@ from backend.main import app
 from backend.model.content import ContentItem
 from backend.model.sources import SourceTarget
 from backend.pipeline.refresh import FETCHERS
-from backend.sources.youtube import fetch_youtube, fetch_youtube_statistics
+from backend.sources.youtube import fetch_youtube, fetch_youtube_details, parse_duration
 
 
 class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
-    async def test_statistics_batch_limit_and_failed_batch(self) -> None:
+    async def test_details_batch_limit_and_failed_batch(self) -> None:
         requested: list[list[str]] = []
 
         def respond(request: httpx.Request) -> httpx.Response:
             self.assertEqual(request.url.path, "/youtube/v3/videos")
-            self.assertEqual(request.url.params["part"], "statistics")
+            self.assertEqual(request.url.params["part"], "statistics,contentDetails")
             batch = request.url.params["id"].split(",")
             requested.append(batch)
             if len(requested) == 2:
                 return httpx.Response(403, json={})
             return httpx.Response(
                 200,
-                json={"items": [{"id": "0", "statistics": {"viewCount": "123", "likeCount": "0"}}]},
+                json={
+                    "items": [
+                        {
+                            "id": "0",
+                            "statistics": {"viewCount": "123", "likeCount": "0"},
+                            "contentDetails": {"duration": "PT1H2M3S"},
+                        }
+                    ]
+                },
             )
 
         ids = [str(i) for i in range(51)]
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-            result = await fetch_youtube_statistics(ids, client, "test-key")
+            result = await fetch_youtube_details(ids, client, "test-key")
 
         self.assertEqual(requested, [ids[:50], ids[50:]])
         self.assertEqual(list(result), ["0"])
         self.assertEqual(
-            result["0"].model_dump(), {"view_count": 123, "like_count": 0, "comment_count": None}
+            result["0"].model_dump(),
+            {
+                "statistics": {"view_count": 123, "like_count": 0, "comment_count": None},
+                "duration_seconds": 3723,
+            },
         )
+
+    def test_durations_cover_clips_hours_and_live_streams(self) -> None:
+        self.assertEqual(parse_duration("PT59S"), 59)
+        self.assertEqual(parse_duration("PT12M"), 720)
+        self.assertEqual(parse_duration("PT2H"), 7200)
+        self.assertIsNone(parse_duration("P0D"))
+        self.assertIsNone(parse_duration("PT"))
+        self.assertIsNone(parse_duration(None))
 
     async def test_searches_once_per_phrase_with_the_requested_order(self) -> None:
         requests: list[httpx.Request] = []
@@ -131,6 +153,8 @@ class SubstackDiscoveryTest(TestCase):
         search = AsyncMock(return_value=[duplicate, public, extra])
         env = {"TAVILY_SEARCH_ENABLED": "false", "TAVILY_API_KEY": "mock-token"}
         with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
             TestClient(app) as client,
             patch.dict(FETCHERS, {"substack": fetch}),
             patch("backend.pipeline.refresh.search_substack", search),

@@ -10,16 +10,23 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import ValidationError
 
-from ..config.domains import DEFAULT_DOMAIN, DiscoveryConfig, DomainProfile, load_domains
-from ..model.content import ContentItem
+from ..config.domains import (
+    DEFAULT_DOMAIN,
+    DiscoveryConfig,
+    DomainProfile,
+    QualityConfig,
+    load_domains,
+)
+from ..model.content import ContentItem, ItemSignals
 from ..model.sources import Source, SourceTarget
-from ..model.youtube_discovery import YouTubeSearch
+from ..model.youtube_discovery import YouTubeCandidate, YouTubeSearch
 from ..sources.arxiv import fetch_arxiv
 from ..sources.hacker_news import fetch_hacker_news
 from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
-from ..sources.youtube import fetch_youtube, fetch_youtube_statistics
-from .ranking import Candidate, discovery_order, rank_key, select_provider_items
+from ..sources.youtube import fetch_youtube, fetch_youtube_details
+from .lanes import RankingContext, allocate
+from .ranking import Candidate, select_provider_items
 from .youtube_discovery import collect_candidates
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.json"
@@ -28,6 +35,8 @@ logger = logging.getLogger(__name__)
 TargetFetcher = Callable[[SourceTarget, httpx.AsyncClient], Awaitable[list[ContentItem]]]
 DISCOVERY_FETCH_LIMIT = 5
 MAX_TARGET_FETCH = 50
+# Each provider hands the lane stage this many candidates. The stage picks what is shown.
+POOL_LIMIT = 40
 
 
 def load_sources(profile: DomainProfile | None = None) -> list[Source]:
@@ -82,6 +91,7 @@ async def _fetch_discovery(
     searches: dict[str, str],
     client: httpx.AsyncClient,
     now: datetime,
+    quality: QualityConfig,
 ) -> list[tuple[ContentItem, str]]:
     if source.name == "substack":
         key = tavily_api_key() if tavily_search_enabled() else None
@@ -101,6 +111,7 @@ async def _fetch_discovery(
             kind="search",
             target=query,
             fetch_limit=DISCOVERY_FETCH_LIMIT,
+            min_points=quality.min_hn_points if source.name == "hacker_news" else 0,
         )
         for topic, query in searches.items()
     ]
@@ -117,12 +128,41 @@ async def _fetch_discovery(
     return [candidate for batch in batches for candidate in batch]
 
 
+async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncClient) -> None:
+    """Fetch stats and duration for every YouTube candidate, because ranking needs them."""
+    api_key = os.getenv("YOUTUBE_API_KEY")
+    video_ids = [c.item.external_id for c in candidates if c.item.provider == "youtube"]
+    if not api_key or not video_ids:
+        return
+    details = await fetch_youtube_details(video_ids, client, api_key)
+    for candidate in candidates:
+        found = details.get(candidate.item.external_id)
+        if candidate.item.provider == "youtube" and found:
+            candidate.item.youtube_statistics = found.statistics
+            candidate.item.signals = ItemSignals(duration_seconds=found.duration_seconds)
+
+
+def _coverage(
+    selected: list[Candidate], followed: dict[str, set[str]]
+) -> dict[str, tuple[int, int]]:
+    """Providers where some followed targets with results have no item in the feed."""
+    shown: dict[str, set[str]] = {}
+    for candidate in selected:
+        shown.setdefault(candidate.item.provider, set()).update(candidate.targets)
+    return {
+        provider: (len(shown.get(provider, set()) & targets), len(targets))
+        for provider, targets in followed.items()
+        if len(shown.get(provider, set()) & targets) < len(targets)
+    }
+
+
 async def refresh_feed(
     sources: list[Source],
     profile: DiscoveryConfig,
     *,
     discover: bool = False,
     youtube_search: YouTubeSearch | None = None,
+    ranking: RankingContext | None = None,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     load_dotenv()
     queries = (
@@ -145,70 +185,69 @@ async def refresh_feed(
         )
     ]
     now = datetime.now(UTC)
+    if ranking is None:
+        ranking = RankingContext.build(
+            [],
+            QualityConfig(),
+            profile.topics,
+            {},
+            {},
+            sum(source.display_limit or 10 for source in enabled) or 10,
+        )
 
     for source in enabled:
         if source.name not in FETCHERS:
             raise RuntimeError(f"No fetcher registered for {source.name}.")
 
+    followed: dict[str, set[str]] = {}
+    youtube_found: dict[str, tuple[ContentItem, YouTubeCandidate]] = {}
+    youtube_followed_ids: set[str] = set()
+
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
 
-        async def select(source: Source) -> tuple[list[Candidate], tuple[int, int]]:
+        async def pool(source: Source) -> list[Candidate]:
             if source.name == "youtube" and youtube_search is not None:
                 usual, found = await asyncio.gather(
                     _fetch_saved_targets(source, client),
                     collect_candidates(youtube_search, FETCHERS["youtube"], client),
                 )
-                discovered = [(item, evidence.concepts[0]) for item, evidence in found.values()]
-                results, coverage = select_provider_items(
-                    usual,
-                    discovered,
-                    profile.topics,
-                    now,
-                    source.display_limit,
-                    selected_share=30,
-                    preserve_discovery_order=True,
+                youtube_found.update(found)
+                youtube_followed_ids.update(
+                    item.external_id for _, items in usual for item in items
                 )
-                selected_ids = {item.external_id for _, items in usual for item in items}
-                shown_ids = {candidate.item.external_id for candidate in results}
-                youtube_search.trace.selected_overlap = len(selected_ids & found.keys())
-                for video_id, (_, evidence) in found.items():
-                    evidence.from_selected_channel = video_id in selected_ids
-                    evidence.shown = video_id in shown_ids
-                return results, coverage
-            usual, discoveries = await asyncio.gather(
-                _fetch_saved_targets(source, client),
-                _fetch_discovery(source, queries.get(source.name, {}), client, now),
+                discoveries = [(item, evidence.concepts[0]) for item, evidence in found.values()]
+                preserve_order = True
+            else:
+                usual, discoveries = await asyncio.gather(
+                    _fetch_saved_targets(source, client),
+                    _fetch_discovery(
+                        source, queries.get(source.name, {}), client, now, ranking.quality
+                    ),
+                )
+                preserve_order = False
+            followed[source.name] = {target for target, items in usual if items}
+            pooled, _ = select_provider_items(
+                usual,
+                discoveries,
+                ranking.topics,
+                now,
+                POOL_LIMIT,
+                preserve_discovery_order=preserve_order,
             )
-            return select_provider_items(
-                usual, discoveries, profile.topics, now, source.display_limit
-            )
+            return pooled
 
-        batches = await asyncio.gather(*(select(source) for source in enabled))
-        ranked = sorted(
-            (candidate for batch, _ in batches for candidate in batch), key=rank_key, reverse=True
-        )
-        # Retain mixed-feed slots and order the YouTube discoveries within their own slots.
-        native = iter(
-            sorted(
-                (candidate for candidate in ranked if candidate.discovery_position is not None),
-                key=discovery_order,
-            )
-        )
-        items = [
-            (next(native) if candidate.discovery_position is not None else candidate).item
-            for candidate in ranked
-        ]
-        api_key = os.getenv("YOUTUBE_API_KEY")
-        if api_key:
-            video_ids = [item.external_id for item in items if item.provider == "youtube"]
-            statistics = await fetch_youtube_statistics(video_ids, client, api_key)
-            for item in items:
-                if item.provider == "youtube":
-                    item.youtube_statistics = statistics.get(item.external_id)
+        batches = await asyncio.gather(*(pool(source) for source in enabled))
+        candidates = [candidate for batch in batches for candidate in batch]
+        await _add_youtube_details(candidates, client)
 
-    coverage: dict[str, tuple[int, int]] = {
-        source.name: (represented, total)
-        for source, (_, (represented, total)) in zip(enabled, batches, strict=True)
-        if represented < total
-    }
-    return items, coverage
+    caps: dict[str, int | None] = {source.name: source.display_limit for source in enabled}
+    selected = allocate(candidates, ranking, now, caps)
+
+    if youtube_search is not None:
+        shown_ids = {c.item.external_id for c in selected if c.item.provider == "youtube"}
+        youtube_search.trace.selected_overlap = len(youtube_followed_ids & youtube_found.keys())
+        for video_id, (_, evidence) in youtube_found.items():
+            evidence.from_selected_channel = video_id in youtube_followed_ids
+            evidence.shown = video_id in shown_ids
+
+    return [candidate.item for candidate in selected], _coverage(selected, followed)

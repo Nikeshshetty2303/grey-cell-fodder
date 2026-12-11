@@ -1,6 +1,6 @@
 # 0006 — Opt-in AI discovery
 
-**Status:** amended by ADR 0008
+**Status:** amended by ADR 0008; ranking and slot rules replaced by ADR 0021
 **Date:** 5 Dec 2026
 
 AI discovery defaults to off and is remembered in browser storage. On an enabled run,

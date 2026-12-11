@@ -1,6 +1,6 @@
 # 0018 — Use YouTube search order for discovery slots
 
-**Status:** accepted; the default order is now Relevance (ADR 0019)
+**Status:** accepted; the default order is now Relevance (ADR 0019). Slot allocation and display order are superseded by ADR 0021; the stats fetch is unchanged except that it now covers every candidate.
 
 YouTube discovery requests one page per planned concept query, in the concept's search order
 (Relevance by default, Most viewed when chosen; ADR 0019), within the existing 30-day publish

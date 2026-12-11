@@ -366,6 +366,29 @@ a { color: inherit; }
 }
 .item:hover .thumb { filter: grayscale(0); }
 
+/* ---------- Lanes and ratings ---------- */
+.lane-head { display: flex; align-items: baseline; gap: 14px; padding: 16px 20px; }
+.lane-head .bucket-title { margin: 0; }
+.item-why { margin: 6px 0 0; font-size: 12.5px; color: var(--fg-2); }
+.item-actions { display: flex; align-items: center; gap: 2px; }
+.rate-btn {
+  display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+  background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--fg-3);
+}
+.rate-btn:hover { color: var(--fg); background: var(--surface-2); }
+.rate-btn svg { width: 18px; height: 18px; }
+.rate-btn[aria-pressed="true"] { color: var(--accent-brand); }
+.rate-btn[aria-pressed="true"] path { fill: color-mix(in srgb, currentColor 22%, transparent); }
+.rate-reasons { grid-column: 1 / -1; display: none; flex-wrap: wrap; align-items: center; gap: 8px; }
+.item.rating-open .rate-reasons { display: flex; }
+.item[aria-busy="true"] { opacity: .7; cursor: progress; }
+.item.rated-down { opacity: .5; }
+.item.rated-down .item-snippet, .item.rated-down .thumb { display: none; }
+@media (max-width: 500px) {
+  .item { grid-template-columns: minmax(0, 1fr); }
+  .item-actions { justify-content: flex-end; }
+}
+
 /* ---------- History ---------- */
 .text-btn { background: none; border: 0; color: var(--fg-3); font-size: 14px; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .text-btn:hover { color: var(--fg); }

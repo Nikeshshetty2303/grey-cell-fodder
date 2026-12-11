@@ -28,11 +28,17 @@
 - [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above (11 Dec 2026 pass: ADR status lines, source notes, layout, and `docs/phase-0.md` §0 deviations)
+- [x] Config-driven intent lanes per domain (What's new, Learn, Research, Articles for AI Engineering), each with its own freshness, maximum age, and followed/discovery split (ADR 0021)
+- [x] Quality gates: anchor and negative terms, hype patterns, Hacker News points floor, YouTube Shorts and stats before ranking, and no repeats of opened, saved, rated, or stale items
+- [x] Every feed item shows why it was chosen; thumbs up and down with a reason are stored per run, position, and lane
 
 ## Next (in order)
 
-1. Evaluate the narrower LLM Releases query and tune ranking using first-party feedback
-2. Decide, for each gap in `docs/phase-0.md` §0, whether to build it now or defer it with an ADR:
+1. Use the feed for a week and rate items (👍 / 👎 with a reason). Then review the ratings and
+   tune lane weights, anchors, negatives, and thresholds in `backend/config/domains.json`
+2. Build an offline replay that scores ranking changes against your ratings (NDCG@10,
+   precision@10), then decide whether an LLM scorer for depth and topic fit is worth it
+3. Decide, for each gap in `docs/phase-0.md` §0, whether to build it now or defer it with an ADR:
    live SSE progress, User-Agent with a contact email, HTTP retries and ETag cache, 👍 / 👎
    feedback, raw payload storage, and metric snapshots
 
@@ -59,8 +65,11 @@
   use Python 3.12 with `requirements.txt` and `requirements-dev.txt`.
 - The working YouTube adapter uses `YOUTUBE_API_KEY` and the Data API. Channel RSS is the
   original Phase 0 plan and is no longer used. See `docs/sources/youtube.md`.
-- YouTube discovery takes one result from each concept query in turn. Raw counts are fetched
-  for the live feed and omitted from stored runs and bookmarks. See ADR 0018.
+- YouTube concept searches supply candidates; the search order is one input to relevance. Stats
+  and duration are fetched for every candidate before ranking and omitted from stored runs and
+  bookmarks. See ADRs 0018 and 0021.
+- Lanes, gates, and thresholds are config in `backend/config/domains.json`. Another domain
+  defines its own lanes and terms there. See ADR 0021.
 - Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
 - `backend/config/domains.json` defines each domain's default targets, concepts, and discovery profile.

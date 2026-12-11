@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from html import unescape
 from typing import Any
@@ -6,23 +7,33 @@ from typing import Any
 import httpx
 from pydantic import HttpUrl, ValidationError
 
-from ..model.content import ContentItem, YouTubeStatistics
+from ..model.content import ContentItem, VideoDetails, YouTubeStatistics
 from ..model.sources import SourceTarget
 
 API_URL = "https://www.googleapis.com/youtube/v3"
 logger = logging.getLogger(__name__)
+_DURATION = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
 
-async def fetch_youtube_statistics(
+def parse_duration(value: object) -> int | None:
+    """Seconds in an ISO 8601 video duration. Live streams report P0D and return None."""
+    match = _DURATION.fullmatch(value) if isinstance(value, str) else None
+    if match is None or not any(match.groups()):
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+async def fetch_youtube_details(
     video_ids: list[str], client: httpx.AsyncClient, api_key: str
-) -> dict[str, YouTubeStatistics]:
-    statistics: dict[str, YouTubeStatistics] = {}
+) -> dict[str, VideoDetails]:
+    details: dict[str, VideoDetails] = {}
     for offset in range(0, len(video_ids), 50):
         try:
             response = await client.get(
                 f"{API_URL}/videos",
                 params={
-                    "part": "statistics",
+                    "part": "statistics,contentDetails",
                     "id": ",".join(video_ids[offset : offset + 50]),
                     "key": api_key,
                 },
@@ -30,7 +41,7 @@ async def fetch_youtube_statistics(
             response.raise_for_status()
             entries = response.json()["items"]
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            logger.warning("Could not retrieve a batch of YouTube video statistics.")
+            logger.warning("Could not retrieve a batch of YouTube video details.")
             continue
 
         if not isinstance(entries, list):
@@ -39,17 +50,23 @@ async def fetch_youtube_statistics(
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
                 continue
             counts = entry.get("statistics")
-            if not isinstance(counts, dict):
-                continue
+            content = entry.get("contentDetails")
             try:
-                statistics[entry["id"]] = YouTubeStatistics(
-                    view_count=counts.get("viewCount"),
-                    like_count=counts.get("likeCount"),
-                    comment_count=counts.get("commentCount"),
+                details[entry["id"]] = VideoDetails(
+                    statistics=YouTubeStatistics(
+                        view_count=counts.get("viewCount"),
+                        like_count=counts.get("likeCount"),
+                        comment_count=counts.get("commentCount"),
+                    )
+                    if isinstance(counts, dict)
+                    else None,
+                    duration_seconds=parse_duration(
+                        content.get("duration") if isinstance(content, dict) else None
+                    ),
                 )
             except ValidationError:
-                logger.warning("Could not read statistics for a YouTube video.")
-    return statistics
+                logger.warning("Could not read details for a YouTube video.")
+    return details
 
 
 def _video_item(video_id: str, published_at: str, snippet: dict[str, Any]) -> ContentItem:

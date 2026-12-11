@@ -10,8 +10,9 @@ original Phase 0 plan was dropped, so the notes below describe the endpoints the
 - **Concept searches:** `search.list` (100 units per call) with `type=video`, `publishedAfter`
   set to 30 days ago, and `order` set from the concept: `relevance` by default, `viewCount`
   when the concept asks for Most viewed (ADR 0016, ADR 0019).
-- **Display stats:** `videos.list` in batches of up to 50 IDs (1 unit per call). Used only for
-  the cards shown in the live feed (ADR 0018).
+- **Stats and duration:** `videos.list` (`statistics,contentDetails`) in batches of up to 50 IDs
+  (1 unit per call) for every candidate, before ranking. Duration drops Shorts and clips under
+  the domain's `min_video_seconds`. Counts are not archived (ADR 0018, ADR 0021).
 
 ## Quota
 

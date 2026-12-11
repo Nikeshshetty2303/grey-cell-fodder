@@ -56,6 +56,58 @@ export function updateSaveButton(button, saved) {
   button.title = saved ? "Remove bookmark" : "Bookmark for later";
 }
 
+// Feather "thumbs-up" and "thumbs-down" paths (MIT).
+const THUMB_UP = "M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3";
+const THUMB_DOWN = "M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17";
+const DOWN_REASONS = [
+  ["off_topic", "Off-topic"], ["clickbait", "Clickbait or hype"], ["seen_it", "Seen it"],
+  ["too_basic", "Too basic"], ["too_advanced", "Too advanced"],
+];
+
+// A rating records why an item was good or bad, which a bookmark or an open cannot say.
+function ratingControls(it, options, position) {
+  const { rating, onRate } = options;
+  if (!onRate) return { buttons: [], panel: null, down: false };
+  const current = rating(it);
+  const up = el("button", {
+    class: "rate-btn", type: "button", title: "Relevant. Show me more like this",
+    "aria-label": `Relevant: ${it.title}`, "aria-pressed": String(current?.verdict === "up"),
+  }, lineIcon(THUMB_UP));
+  const down = el("button", {
+    class: "rate-btn", type: "button", title: "Not for me",
+    "aria-label": `Not for me: ${it.title}`, "aria-pressed": String(current?.verdict === "down"),
+    "aria-expanded": "false",
+  }, lineIcon(THUMB_DOWN));
+  const row = () => up.closest(".item");
+
+  async function submit(verdict, reason) {
+    const item = row();
+    item.setAttribute("aria-busy", "true");
+    try {
+      await onRate(it, position, verdict, reason);
+      up.setAttribute("aria-pressed", String(verdict === "up"));
+      down.setAttribute("aria-pressed", String(verdict === "down"));
+      down.setAttribute("aria-expanded", "false");
+      item.classList.toggle("rated-down", verdict === "down");
+      item.classList.remove("rating-open");
+    } catch { /* onRate reports the failure */ } finally {
+      item.removeAttribute("aria-busy");
+    }
+  }
+  up.addEventListener("click", () => submit("up", null));
+  down.addEventListener("click", () => {
+    const open = !row().classList.contains("rating-open");
+    row().classList.toggle("rating-open", open);
+    down.setAttribute("aria-expanded", String(open));
+  });
+  const panel = el("div", { class: "rate-reasons", role: "group", "aria-label": "Why is this not for you?" },
+    ...DOWN_REASONS.map(([reason, label]) =>
+      el("button", { class: "chip", type: "button", text: label, onclick: () => submit("down", reason) })),
+    el("button", { class: "text-btn", type: "button", text: "No reason", onclick: () => submit("down", null) }),
+  );
+  return { buttons: [up, down], panel, down: current?.verdict === "down" };
+}
+
 function renderItem(it, options, position, showProvider = false) {
   const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
@@ -91,6 +143,7 @@ function renderItem(it, options, position, showProvider = false) {
     el("div", {},
       el("div", { class: "item-title", text: it.title }),
       meta,
+      it.reasons?.length ? el("p", { class: "item-why", text: it.reasons.join(" · ") }) : null,
       snippet ? el("p", { class: "item-snippet", text: snippet }) : null,
     ),
     it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
@@ -101,7 +154,39 @@ function renderItem(it, options, position, showProvider = false) {
     onclick: (event) => onSave(it, position, event.currentTarget),
   }, lineIcon("M6.5 4.5h11v15l-5.5-3.75L6.5 19.5z"));
   updateSaveButton(button, savedKeys.has(key));
-  return el("div", { class: "item" + (readSet.has(key) ? " read" : "") }, link, button);
+  const rating = ratingControls(it, options, position);
+  return el("div", {
+    class: "item" + (readSet.has(key) ? " read" : "") + (rating.down ? " rated-down" : ""),
+  }, link, el("div", { class: "item-actions" }, ...rating.buttons, button), rating.panel);
+}
+
+export function renderLaneFeed(container, items, lanes, options) {
+  const { coverage } = options;
+  const notices = Object.entries(Array.isArray(coverage) ? {} : coverage).map(([provider, counts]) =>
+    el("p", { class: "sources-note" }, `${providerName(provider)} · ${coverageLabel(counts)}`));
+  const byLane = new Map();
+  for (const item of items) {
+    const id = item.lane ?? "other";
+    if (!byLane.has(id)) byLane.set(id, []);
+    byLane.get(id).push(item);
+  }
+  // Lanes appear in the order the domain profile defines. Unknown lanes follow.
+  const known = lanes.map((lane) => lane.id);
+  const ids = [...known.filter((id) => byLane.has(id)), ...[...byLane.keys()].filter((id) => !known.includes(id))];
+  const names = new Map(lanes.map((lane) => [lane.id, lane.name]));
+  let position = 0;
+  container.replaceChildren(...notices, ...ids.map((id) => {
+    const list = byLane.get(id);
+    const fresh = list.filter((item) => item.isNew).length;
+    return el("article", { class: "bucket", "aria-label": names.get(id) ?? id },
+      el("header", { class: "lane-head" },
+        el("h2", { class: "bucket-title", text: names.get(id) ?? id.replace(/^\w/, (c) => c.toUpperCase()) }),
+        el("span", { class: "bucket-count", text: String(list.length) }),
+        fresh ? el("span", { class: "bucket-new", text: `${fresh} new` }) : null,
+      ),
+      el("div", { class: "bucket-body" }, list.map((item) => renderItem(item, options, ++position, true))),
+    );
+  }));
 }
 
 export function renderRankedFeed(container, items, options) {

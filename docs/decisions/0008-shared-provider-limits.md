@@ -1,6 +1,6 @@
 # 0008 — Shared provider limits and saved-target coverage
 
-**Status:** accepted
+**Status:** accepted; selection now follows lane slots, and a provider limit caps its share of the feed (ADR 0021)
 **Date:** 5 Dec 2026
 
 A provider's item limit applies to all of its results. The pipeline merges saved-target

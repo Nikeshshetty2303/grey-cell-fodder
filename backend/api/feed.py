@@ -21,6 +21,7 @@ from ..config.domains import DEFAULT_DOMAIN, DomainProfile, YouTubeConcepts, loa
 from ..model.content import ContentItem
 from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
+from ..pipeline.lanes import RankingContext
 from ..pipeline.refresh import load_sources, refresh_feed
 from ..pipeline.youtube_discovery import plan_queries
 from ..sources.substack import (
@@ -30,7 +31,9 @@ from ..sources.substack import (
 )
 from ..sources.tavily import tavily_api_key, tavily_search_enabled
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
+from ..storage.ratings import RatedItem, Rating, list_ratings, record_rating
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
+from ..storage.seen import seen_history
 from ..storage.source_preferences import (
     advance_youtube_rotation,
     read_preferences,
@@ -252,6 +255,22 @@ def _youtube_plan(
     return YouTubeSearch(plan_queries(concepts, advance_youtube_rotation(domain)))
 
 
+def _ranking_context(domain: str, profile: DomainProfile, sources: list[Source]) -> RankingContext:
+    saved = _saved_preferences(domain).concepts
+    topics = dict(profile.discovery.topics)
+    for concept in profile.youtube_concepts if saved is None else saved:
+        if concept.enabled:
+            topics[concept.name] = [concept.name, *concept.terms]
+    return RankingContext.build(
+        profile.lanes,
+        profile.quality,
+        topics,
+        seen_history(domain),
+        {target.id: target.name for source in sources for target in source.targets},
+        sum(source.display_limit or 10 for source in sources if source.enabled) or 10,
+    )
+
+
 async def _collect_feed(
     domain: str,
     profile: DomainProfile,
@@ -262,9 +281,14 @@ async def _collect_feed(
     youtube = (
         await run_in_threadpool(_youtube_plan, domain, profile, configured) if discover else None
     )
+    ranking = await run_in_threadpool(_ranking_context, domain, profile, configured)
     try:
         items, coverage = await refresh_feed(
-            configured, profile.discovery, discover=discover, youtube_search=youtube
+            configured,
+            profile.discovery,
+            discover=discover,
+            youtube_search=youtube,
+            ranking=ranking,
         )
     except httpx.HTTPError:
         raise HTTPException(
@@ -333,3 +357,17 @@ def item_feedback(event: Feedback, domain: str = DEFAULT_DOMAIN) -> ContentItem 
         return record_feedback(domain, event)
     except LookupError as error:
         raise HTTPException(404, str(error)) from None
+
+
+@router.get("/ratings", dependencies=[Depends(domain_profile)])
+def ratings(domain: str = DEFAULT_DOMAIN) -> list[RatedItem]:
+    return list_ratings(domain)
+
+
+@router.post("/ratings", status_code=204, dependencies=[Depends(domain_profile)])
+def rate_item(rating: Rating, domain: str = DEFAULT_DOMAIN) -> Response:
+    try:
+        record_rating(domain, rating)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from None
+    return Response(status_code=204)

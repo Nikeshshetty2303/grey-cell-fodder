@@ -35,11 +35,16 @@ def list_saved_items(domain: str) -> list[ContentItem]:
         ]
 
 
-def _resolve_item(
-    db: sqlite3.Connection, domain: str, event: Feedback
+def resolve_item(
+    db: sqlite3.Connection,
+    domain: str,
+    item: ContentItem,
+    surface: Literal["feed", "saved"],
+    run_id: str | None,
 ) -> tuple[int, int, str, str] | None:
-    key = (event.item.provider, event.item.external_id)
-    if event.surface == "saved":
+    """Find the stored item version an event refers to, with its run and ranker version."""
+    key = (item.provider, item.external_id)
+    if surface == "saved":
         row = db.execute(
             """SELECT i.id, s.version_id, s.run_id FROM feed_saved_items s
                JOIN feed_items i ON i.id = s.item_id
@@ -54,14 +59,14 @@ def _resolve_item(
            JOIN feed_item_versions v ON v.id = ri.version_id
            JOIN feed_items i ON i.id = v.item_id
            WHERE r.domain = ? AND r.id = ? AND i.provider = ? AND i.external_id = ?""",
-        (domain, event.run_id, *key),
+        (domain, run_id, *key),
     ).fetchone()
     if row:
-        assert event.run_id is not None
-        return row["id"], row["version_id"], event.run_id, row["ranker_version"]
-    if event.run_id and re.fullmatch(r"[0-9]{13}", event.run_id):
-        item_id, version_id = store_item_version(db, event.item)
-        return item_id, version_id, event.run_id, "legacy-browser-unknown"
+        assert run_id is not None
+        return row["id"], row["version_id"], run_id, row["ranker_version"]
+    if run_id and re.fullmatch(r"[0-9]{13}", run_id):
+        item_id, version_id = store_item_version(db, item)
+        return item_id, version_id, run_id, "legacy-browser-unknown"
     return None
 
 
@@ -73,7 +78,7 @@ def record_feedback(domain: str, event: Feedback) -> ContentItem | None:
             "SELECT 1 FROM feed_feedback WHERE id = ? AND domain = ?", (event_id, domain)
         ).fetchone()
         if existing is None:
-            item = _resolve_item(db, domain, event)
+            item = resolve_item(db, domain, event.item, event.surface, event.run_id)
             if item is None:
                 raise LookupError("This item is no longer available in the selected run or view.")
             item_id, version_id, run_id, ranker = item

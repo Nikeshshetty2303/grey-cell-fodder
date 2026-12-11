@@ -36,14 +36,15 @@
 - Per-domain refresh with provider limits, saved-target coverage, and opt-in discovery (ADRs 0005–0008).
 - SQLite persistence for run history, source settings, saved items, feedback, and the YouTube concept rotation (ADRs 0012–0014, 0016).
 - Web app with Feed, Saved, Settings (Sources & limits, Concepts), and Run history.
+- Intent lanes, quality gates, and thumbs up and down with a reason (ADR 0021).
 
 **Changed from this plan** (the ADRs are authoritative)
-- **Ranking.** This plan allows only simple sorts. The feed now scores recency and topic matches (ADR 0006) inside the provider limits (ADR 0008). Nothing is learned yet.
+- **Ranking.** This plan allows only simple sorts. The feed now ranks into config-driven intent lanes with quality gates and a repeat filter (ADR 0021), replacing recency plus keyword scoring (ADR 0006). Nothing is learned yet.
 - **YouTube.** Uses the Data API with `YOUTUBE_API_KEY`, not keyless channel RSS. Concept searches use `search.list` within a per-run query budget (ADRs 0016, 0019). The earlier "never use search" guidance no longer applies to that budgeted path; see `docs/sources/youtube.md`.
 - **Hacker News.** Algolia `search_by_date` with `tags=story` and a query per target, not the front page. Cards link to the HN discussion page.
 - **Source keys.** Code keys are the source keys: `hacker_news`, `arxiv`, `substack`, `youtube` (ADR 0020). This plan's `hackernews` and `rss` are the original names.
-- **Feedback.** Actions are `open`, `save`, and `unsave` (ADR 0014). There are no 👍 / 👎 buttons yet.
-- **Storage.** SQLite with a versioned schema (`PRAGMA user_version`), not Alembic. Tables: `feed_runs`, `feed_items`, `feed_item_versions`, `feed_run_items`, `source_preferences`, `feed_saved_items`, `feed_feedback`, `youtube_search_rotation`.
+- **Feedback.** Actions are `open`, `save`, and `unsave` (ADR 0014). Thumbs up and down, with a reason for a downvote, are stored separately in `feed_ratings` (ADR 0021).
+- **Storage.** SQLite with a versioned schema (`PRAGMA user_version`), not Alembic. Tables: `feed_runs`, `feed_items`, `feed_item_versions`, `feed_run_items`, `source_preferences`, `feed_saved_items`, `feed_feedback`, `feed_ratings`, `youtube_search_rotation`.
 - **Config.** JSON (`sources.json`, `domains.json`), not YAML. `ranking.yaml` is a placeholder.
 - **API.** Everything is under `/api/feed/` (see §6.5).
 - **Adapters.** Async functions per source, not a `SourceAdapter` class (see §6.1).
@@ -54,7 +55,7 @@
 - An HTTP client with retries, `Retry-After` handling, and ETag / `If-Modified-Since` caching. arXiv has only its own 3-second spacing.
 - A User-Agent with a contact email. `.env.example` has no contact key.
 - URL canonicalization (`core/urls.py`): no tracking-parameter stripping and no arXiv version stripping.
-- 👍 / 👎 feedback and a source-health flag.
+- A source-health flag.
 - `scripts/fetch_once.py`, Alembic migrations, and a `new-migration` recipe.
 
 ---
@@ -91,8 +92,8 @@ After Phase 0 you open the page, press **Run**, and scan one merged list.
 └──────────────────────────────────────────────────────────┘
 ```
 
-The mockup above is the original plan. The built page has no points or cover-view counts
-on the HN row, and its buttons are open, save, and unsave (see §0).
+The mockup above is the original plan. The built page groups items into intent lanes, shows
+why each item was chosen, and has thumbs up and down, bookmark, and open (see §0).
 
 **What you can do at the end of the first week**
 - Click Run and see each source's errors and counts once the run finishes (live progress is not built yet).
@@ -222,9 +223,10 @@ Implemented as `ContentItem` in `backend/model/content.py`: `provider`, `externa
 | `source_preferences` | One settings record per domain: activation, limits, kept targets, Discover toggle, revision (ADR 0013) |
 | `feed_saved_items` | Saved items per domain (ADR 0014) |
 | `feed_feedback` | Append-only `open`, `save`, and `unsave` events with run, position, `ranker_version`, surface, and source filter (ADR 0014) |
+| `feed_ratings` | Append-only thumbs up and down with an optional reason, plus run, position, lane, and `ranker_version` (ADR 0021) |
 | `youtube_search_rotation` | Per-domain rotation so concept searches take turns (ADR 0016) |
 
-**Planned but not built:** `item_metrics`, `runs`, `run_sources`, `source_cursors`, `events`, and any raw payload table. The schema version lives in `PRAGMA user_version` (`db.py`): version 2 adds source settings, version 3 adds saved and feedback tables.
+**Planned but not built:** `item_metrics`, `runs`, `run_sources`, `source_cursors`, `events`, and any raw payload table. The schema version lives in `PRAGMA user_version` (`db.py`): version 2 adds source settings, version 3 adds saved and feedback tables, version 5 adds `feed_ratings` and the lane and reasons columns on `feed_run_items`.
 
 ### 6.4 Config (as built)
 
@@ -261,6 +263,7 @@ Everything is under `/api/feed/` unless noted. Domain-scoped routes read the act
 - `GET`, `POST`, `DELETE /api/feed/runs`: list, store, and clear run history (ADR 0012).
 - `GET /api/feed/saved`: saved items (ADR 0014).
 - `POST /api/feed/feedback`: `open`, `save`, and `unsave` events with run, position, ranker version, and surface (ADR 0014).
+- `GET`, `POST /api/feed/ratings`: the latest verdict per item, and a thumbs up or down with an optional reason (ADR 0021).
 - `GET /health` and `GET /api/health`: liveness check (not under `/api/feed`).
 - `web/` is served as static files at `/` (ADR 0003), so there is one process and one origin.
 

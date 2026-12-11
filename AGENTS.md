@@ -19,7 +19,7 @@ Read in this order:
 ## Hard rules
 
 - **Phase 0 has no LLM calls, no embeddings, no clustering, no learned ranking.** Do not add
-  them early, even partially. Heuristic recency and topic scoring (ADR 0006) is allowed.
+  them early, even partially. Heuristic lane scoring and quality gates (ADR 0021) are allowed.
 - **Keep the app runnable at every commit.** `just check` must pass before you claim done.
 - **Do not add a dependency without asking.** Do not add a framework, bundler, or Node
   toolchain to `web/`.
@@ -53,14 +53,16 @@ There is no `make` on this machine.
 - `backend/sources/` — one file per source (`hacker_news.py`, `arxiv.py`, `substack.py`,
   `youtube.py`, `tavily.py`), plus the shared `_feed_parser.py`. The only code that knows a
   source's API.
-- `backend/pipeline/` — orchestration: `refresh.py` (run and merge), `ranking.py`,
+- `backend/pipeline/` — orchestration: `refresh.py` (fetch and candidate pool), `ranking.py`
+  (merge and dedupe), `quality.py` (gates and scoring helpers), `lanes.py` (lane allocation),
   `youtube_discovery.py` (concept query planning).
 - `backend/storage/` — SQLite: `db.py` (connection and versioned schema), `run_history.py`,
-  `feedback.py`, `source_preferences.py`.
+  `feedback.py`, `ratings.py`, `seen.py` (what was shown or acted on), `source_preferences.py`.
 - `backend/model/` — Pydantic models: `content.py`, `sources.py`, `youtube_discovery.py`.
   `backend/models/` is an empty placeholder.
 - `backend/config/` — `sources.json` (provider and target defaults), `domains.json` (domain
-  profiles, concepts, discovery queries), `ranking.yaml`, and `domains.py` (loader).
+  profiles: lanes, quality gates, concepts, discovery queries), `ranking.yaml` (unused
+  placeholder; weights live per lane), and `domains.py` (loader).
 - `backend/core/` — placeholder with a docstring only. Shared HTTP, rate-limit, and URL helpers
   are not built yet.
 - `backend/tests/unit/` — `unittest` suite.

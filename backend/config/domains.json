@@ -2,6 +2,100 @@
   "ai-engineering": {
     "name": "AI Engineering",
     "targets": {},
+    "quality": {
+      "anchors": [
+        "ai", "llm", "llms", "language model", "language models", "agent", "agents", "agentic",
+        "rag", "retrieval", "embedding", "embeddings", "inference", "fine tuning", "finetuning",
+        "eval", "evals", "evaluation", "benchmark", "benchmarks", "prompt", "prompts", "prompting",
+        "context", "harness", "mcp", "transformer", "transformers", "reasoning", "open weight",
+        "open weights", "gpu", "kv cache", "vllm", "reinforcement learning", "claude", "gpt",
+        "gemini", "llama", "anthropic", "openai", "deepseek", "qwen", "model", "models", "tokens",
+        "tool calling", "tool use", "vector database", "machine learning"
+      ],
+      "negatives": [
+        "whatsapp", "tiktok", "bitcoin", "crypto", "cryptocurrency", "nft", "election",
+        "motion editing", "image generation", "video generation", "text to image", "protein",
+        "drug discovery", "clinical trial"
+      ],
+      "hype_patterns": [
+        "\\bjust (dropped|released|changed|gave|killed|broke|leaked)\\b",
+        "\\b(you won'?t believe|nobody is talking about|no one is talking about)\\b",
+        "\\b(insane|crazy|mind[- ]?blowing|shocking|obliterates?|destroys)\\b",
+        "\\bgame[- ]?chang(er|ing)\\b",
+        "\\bstop (wasting|doing|using|building)\\b",
+        "\\bchanges everything\\b",
+        "\\b(secret|hidden) (trick|hack|prompt)s?\\b",
+        "\\$\\d[\\d,]*",
+        "!{2,}"
+      ],
+      "hype_drop": 0.5,
+      "min_hn_points": 20,
+      "min_video_seconds": 240,
+      "max_repeat_views": 3
+    },
+    "lanes": [
+      {
+        "id": "latest",
+        "name": "What's new",
+        "slots": 6,
+        "providers": ["hacker_news", "youtube", "substack"],
+        "half_life_days": 3,
+        "max_age_days": 14,
+        "followed_share": 50,
+        "min_relevance": 0.25,
+        "cues": [
+          "release", "released", "launch", "launches", "announcing", "announces", "introducing",
+          "new model", "open weights", "open weight", "model card", "benchmark results"
+        ],
+        "weights": { "relevance": 0.6, "freshness": 1.0, "trust": 0.3, "engagement": 0.8, "cue": 0.5 }
+      },
+      {
+        "id": "learn",
+        "name": "Learn",
+        "slots": 6,
+        "providers": ["youtube", "substack"],
+        "content_types": ["video", "article"],
+        "half_life_days": 60,
+        "max_age_days": 365,
+        "followed_share": 50,
+        "min_relevance": 0.25,
+        "cues": [
+          "explained", "explainer", "how to", "walkthrough", "from scratch", "tutorial", "guide",
+          "introduction", "intro", "fundamentals", "build", "building", "deep dive", "hands on",
+          "practical", "crash course"
+        ],
+        "weights": { "relevance": 1.0, "freshness": 0.15, "trust": 0.5, "engagement": 0.3, "cue": 0.8 }
+      },
+      {
+        "id": "research",
+        "name": "Research",
+        "slots": 4,
+        "providers": ["arxiv"],
+        "content_types": ["paper"],
+        "half_life_days": 14,
+        "max_age_days": 30,
+        "followed_share": 0,
+        "min_relevance": 0.5,
+        "cues": [
+          "open source", "framework", "library", "production", "deployment", "serving",
+          "empirical", "scaling", "benchmark", "evaluation"
+        ],
+        "weights": { "relevance": 1.0, "freshness": 0.4, "trust": 0.2, "cue": 0.4 }
+      },
+      {
+        "id": "read",
+        "name": "Articles",
+        "slots": 6,
+        "providers": ["substack", "hacker_news"],
+        "content_types": ["article", "post"],
+        "half_life_days": 14,
+        "max_age_days": 45,
+        "followed_share": 50,
+        "min_relevance": 0.25,
+        "cues": ["architecture", "lessons", "case study", "postmortem", "design", "patterns"],
+        "weights": { "relevance": 0.8, "freshness": 0.5, "trust": 0.8, "engagement": 0.6, "cue": 0.2 }
+      }
+    ],
     "youtube_concepts": [
       {
         "name": "Context Engineering",
