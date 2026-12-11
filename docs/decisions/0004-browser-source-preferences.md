@@ -1,6 +1,6 @@
 # 0004 — Browser source preferences
 
-**Status:** accepted
+**Status:** accepted; partly superseded by ADR 0013 (saved settings now live in SQLite)
 **Date:** 5 Dec 2026
 
 The backend JSON configuration provides the default providers and targets. The source

@@ -17,8 +17,9 @@ repository layer.
 
 ## Consequences
 
-- Zero setup, zero hosting, one file to back up. `backend/data/greycell.db` (gitignored).
-- The repository layer (`storage/repo.py`) must stay free of SQLite-only SQL, so the move to
+- Zero setup, zero hosting, one file to back up. `backend/data/feed.sqlite3` (gitignored).
+  `GCF_DB_PATH` points the app at another file (ADR 0012).
+- The storage layer (`backend/storage/`) must stay free of SQLite-only SQL, so the move to
   Postgres is a config change plus migrations, not a rewrite.
 - No concurrent writers assumption beyond one backend process. That is deliberate: one run at
   a time, guarded by a lock.

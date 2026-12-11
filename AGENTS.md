@@ -19,7 +19,7 @@ Read in this order:
 ## Hard rules
 
 - **Phase 0 has no LLM calls, no embeddings, no clustering, no learned ranking.** Do not add
-  them early, even partially.
+  them early, even partially. Heuristic recency and topic scoring (ADR 0006) is allowed.
 - **Keep the app runnable at every commit.** `just check` must pass before you claim done.
 - **Do not add a dependency without asking.** Do not add a framework, bundler, or Node
   toolchain to `web/`.
@@ -40,24 +40,38 @@ Read in this order:
 | Tests (offline) | `just test` |
 | Lint + format + types | `just lint` |
 | Everything CI runs | `just check` |
-| New migration | `just new-migration <name>` |
+| New migration | not defined yet; the app uses a versioned SQLite schema, not Alembic (see `docs/phase-0.md` §0) |
 
-Raw equivalents: run `uv run <cmd>` from `backend/`. There is no `make` on this machine.
+Raw equivalents run from the repository root, for example
+`uv run --no-project --python 3.12 --with-requirements requirements-dev.txt ruff check backend`.
+There is no `make` on this machine.
 
-## Layout (flat modules — ADR 0002)
+## Layout (flat modules — ADR 0002, amended by ADR 0010)
 
 - `backend/main.py` — FastAPI wiring only (routers, static mount). No business logic.
-- `backend/sources/` — one file per source. The only code that knows a source's API.
-- `backend/core/` — shared plumbing: HTTP client, rate limiter, URL canonicalization.
-- `backend/storage/` — engine, session, repositories (upserts, snapshots, events).
-- `backend/pipeline/` — orchestration: fan out, collect `SourceResult`s, persist.
-- `backend/api/` — routers: `items`, `runs` (SSE), `events`.
-- `backend/models/domain.py` — Pydantic models for data in flight.
-- `backend/models/tables.py` — SQLAlchemy tables for data at rest.
-- `backend/config/` — `sources.yaml`, `ranking.yaml`. Config over code.
+- `backend/api/` — routers. Currently `feed.py`, which serves everything under `/api/feed/`.
+- `backend/sources/` — one file per source (`hacker_news.py`, `arxiv.py`, `substack.py`,
+  `youtube.py`, `tavily.py`), plus the shared `_feed_parser.py`. The only code that knows a
+  source's API.
+- `backend/pipeline/` — orchestration: `refresh.py` (run and merge), `ranking.py`,
+  `youtube_discovery.py` (concept query planning).
+- `backend/storage/` — SQLite: `db.py` (connection and versioned schema), `run_history.py`,
+  `feedback.py`, `source_preferences.py`.
+- `backend/model/` — Pydantic models: `content.py`, `sources.py`, `youtube_discovery.py`.
+  `backend/models/` is an empty placeholder.
+- `backend/config/` — `sources.json` (provider and target defaults), `domains.json` (domain
+  profiles, concepts, discovery queries), `ranking.yaml`, and `domains.py` (loader).
+- `backend/core/` — placeholder with a docstring only. Shared HTTP, rate-limit, and URL helpers
+  are not built yet.
+- `backend/tests/unit/` — `unittest` suite.
 - `web/` — static files served by FastAPI: `index.html`, `styles.css`, `js/`.
 
 ## Contracts
+
+_The current code differs from the contracts below. Adapters are async functions
+(`fetch_<source>(target, client) -> list[ContentItem]`), with no cursors, `FetchResult`, metric
+snapshots, or raw payload tables yet. Changing the code or these rules needs approval first
+(see Hard rules)._
 
 - Adapters implement `SourceAdapter.fetch(cursor) -> FetchResult`, returning normalized
   `Item`s plus `next_cursor` and `quota_used`. Adapters must not import `storage`, `api`, or
@@ -73,9 +87,11 @@ Raw equivalents: run `uv run <cmd>` from `backend/`. There is no `make` on this 
 - Python 3.12 only (ADR 0002). Type hints on all public functions. Ruff for lint and format,
   mypy for types. Line length 100.
 - Store timestamps as UTC, timezone-aware. Never use a naive `datetime.now()`.
-- `snake_case` for Python; lowercase source keys (`hackernews`, `arxiv`, `rss`, `youtube`).
-- Tests never touch the network. Adapter `normalize()` is tested against recorded fixtures in
-  `backend/tests/fixtures/`; httpx calls are mocked with `respx`.
+- `snake_case` for Python. Lowercase source keys: `hacker_news`, `arxiv`, `substack`, `youtube`
+  (ADR 0020).
+- Tests never touch the network. Adapter output is tested against recorded fixtures in
+  `backend/tests/fixtures/`. httpx calls are mocked in tests; `respx` is not a dependency yet,
+  so adding it needs approval.
 - Comments explain *why*, not *what*. No commented-out code, no dead branches.
 - Frontend: vanilla ES modules, no build step. Keep DOM code small; one module per concern.
 

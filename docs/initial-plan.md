@@ -4,8 +4,8 @@
 
 > A personal, on-demand feed and learning system for AI engineering content. It fetches from sources I choose, ranks by what matters to me, presents the important updates, and helps me actually learn them.
 >
-> **Status:** planning, nothing built yet.
-> **Last updated:** 13 Nov 2026
+> **Status:** Phase 0 is largely built. `phase-0.md` §0 has the current state and the deviations from this plan.
+> **Last updated:** 11 Dec 2026
 > **Companion doc:** [`phase-0.md`](phase-0.md) describes the first build step in detail.
 
 ---
@@ -186,7 +186,7 @@ web (separate app) ──JSON API + SSE progress──▶ backend (FastAPI)
 |---|---|---|
 | Language / API | Python 3.12, `uv`, FastAPI, Pydantic v2 | Pinned, not 3.15 — wheel coverage (ADR 0002). SSE for run progress |
 | Database | SQLite (WAL) → Postgres + pgvector | Alembic migrations |
-| Fetching | `httpx` (async), `feedparser`; YouTube channel RSS in Phase 0, Data API v3 later | Reddit and X come after Phase 0 |
+| Fetching | `httpx` (async), `feedparser`; YouTube via Data API v3 (channel RSS was dropped) | Reddit and X come after Phase 0 |
 | Transcripts | `youtube-transcript-api`, fallback `yt-dlp` subtitles or Whisper | Unofficial route can break; keep a fallback |
 | Text extraction | `trafilatura` (web), PyMuPDF or Docling/Marker (PDF) | Full text for papers, not just abstracts |
 | Paper metadata | Semantic Scholar API | Citation count and velocity |
@@ -238,11 +238,11 @@ web (separate app) ──JSON API + SSE progress──▶ backend (FastAPI)
 
 | Source | How to fetch | Native "top" signal | Notes |
 |---|---|---|---|
-| Hacker News (`hackernews`) | Algolia API, one request for the front page, no key | points, comments | Easiest; build first |
+| Hacker News (`hackernews`; `hacker_news` in code) | Algolia `search_by_date` with `tags=story`, per target or discovery query; no key | points, comments (not stored yet) | Easiest; built first |
 | HF Daily Papers (`hf_papers`) | Public endpoint, no auth | upvotes | Deferred to Phase 1; not a documented API, so isolate it and keep fixture tests |
 | arXiv (`arxiv`) | Atom API, one query for cs.AI + cs.CL + cs.LG, newest first | none (recency only) | 1 request / 3 s, single connection, 30,000-result cap per query; 429s reported even within limits, so cache and honor `Retry-After` |
 | Substack / RSS (`rss`) | Per-publication `/feed` | none (recency only) | Pinned list supplied by me |
-| YouTube (`youtube`) | Channel RSS (`feeds/videos.xml?channel_id=...`) in Phase 0; uploads playlist + batched stats later | views, likes (verify RSS fields) | No key and no quota in Phase 0. Fallback: `videos.list` at 1 unit per 50 IDs; avoid `search.list` (100 units) |
+| YouTube (`youtube`) | Data API v3 (built): uploads playlist for channel targets; `search.list` for budgeted concept searches; batched `videos.list` for display stats | views, likes, comments (display only) | Needs `YOUTUBE_API_KEY`. Channel RSS was dropped. `search.list` costs 100 units, so it is limited to a few searches per run (ADR 0016) |
 | Reddit | Official API, OAuth | score, comments | After Phase 0; recheck current terms and limits |
 | X | Official API (pay-per-use) or a third-party reader | likes, reposts, views | Optional, last; about $0.005 per post read |
 
@@ -314,7 +314,7 @@ Built in stages. Weights live in a versioned config file (`backend/config/rankin
 Timings assume 8-10 hours a week.
 
 ### Phase 0 — Fetch and display, no LLM (~5 days)
-Integrate four keyless sources (Hacker News, arXiv, RSS, YouTube channel RSS), fetch top items, store raw payloads and metrics, show them on a web page, and log feedback. **No LLM.** Full detail in [`phase-0.md`](phase-0.md).
+Integrate four sources (Hacker News, arXiv, RSS/Substack, and YouTube through the Data API, which needs a key), fetch top items, store raw payloads and metrics, show them on a web page, and log feedback. **No LLM.** Full detail in [`phase-0.md`](phase-0.md).
 
 **Exit:** one click gives a readable multi-source page, broken sources fail visibly, and feedback is logged with position and ranker version.
 
@@ -465,15 +465,15 @@ I have not audited the code quality of the repos above; skim before copying patt
 - **Build order:** Phase 0 → 1 → 2 as written, not a compressed spine.
 - **Runtime:** Python 3.12 pinned via `uv`; flat module layout in `backend/` ([ADR 0002](decisions/0002-python-and-layout.md)).
 - **Frontend:** vanilla HTML/CSS/JS served by FastAPI; no Node, no build step, no CORS ([ADR 0003](decisions/0003-vanilla-web.md)).
-- **Phase 0 sources:** `hackernews`, `arxiv`, `rss`, `youtube` (channel RSS); HF Daily Papers deferred to Phase 1.
+- **Phase 0 sources:** `hackernews`, `arxiv`, `rss`, `youtube` (Data API, not channel RSS); HF Daily Papers deferred to Phase 1.
 - **Phase 0 has no LLM layer;** ranking strategy comes after the fetch layer works.
-- **Source naming:** `hackernews`, `arxiv`, `rss`, `youtube`; `hf_papers` when it lands.
+- **Source naming:** code keys are `hacker_news`, `arxiv`, `substack`, `youtube`, and `hf_papers` when it lands. This replaces `hackernews` and `rss` (ADR 0020).
 
 ### Still open
 - **X:** pay for official API access, use a third-party reader, or skip at first.
 - **Persona format:** structured weights plus prose, or prose only.
 - **Entity as the unit of storage from the start of Phase 2** (leaning yes).
 - **Single-user only** (leaning yes) or multi-user later.
-- **Pinned lists:** which Substacks and YouTube channels go in the first `sources.yaml`.
+- **Pinned lists:** which Substacks and YouTube channels go in the first config (`backend/config/sources.json`, now in use).
 - **Embedding model** and **clustering threshold** (decide in Phase 2 from my own data).
 - **Hosting:** local only, or deploy after Phase 3.

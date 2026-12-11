@@ -1,31 +1,39 @@
-# Hacker News (`hackernews`)
+# Hacker News (`hacker_news` in code; `hackernews` in the plan)
 
 ## Endpoint
 
 ```
-GET https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=60
+GET https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=N&query=...
 ```
 
-One request returns the whole front page with points and comment counts. Do **not** use the
-Firebase API (`/v0/topstories.json` + one request per item): that is 60+ requests for the same
-data.
+Saved targets and discovery queries both use this endpoint. `query` is the target's search
+text (for example `LLM` or `AI agents`, from `backend/config/domains.json`), and `hitsPerPage`
+is the target's fetch limit. No key is needed.
+
+The original plan read the Algolia front page (`tags=front_page`). The code does not use it.
+Do **not** use the Firebase API (`/v0/topstories.json` + one request per item): that is 60+
+requests for the same data.
 
 ## Fields used
 
-`objectID`, `title`, `url`, `author`, `created_at_i`, `points`, `num_comments`.
+`objectID`, `title`, `created_at`. Items without a title or creation time are dropped.
 
 ## Mapping
 
+- `provider` = `hacker_news`; `content_type` = `post`
 - `external_id` = `objectID`
-- `canonical_url` = `url` when present, else `https://news.ycombinator.com/item?id={objectID}`
-- `published_at` = `created_at_i` (unix seconds, UTC)
-- metrics: `score` = `points`, `comments` = `num_comments`
+- `url` = `https://news.ycombinator.com/item?id={objectID}`. The code always links to the HN
+  discussion page. The story's own `url` is not stored yet, so the plan's mapping is not
+  followed.
+- `published_at` = `created_at`
+- Points and comment counts are not fetched or stored yet.
 
 ## Quirks
 
-- Ask HN / Show HN / job posts have no `url`; fall back to the item permalink.
-- `story_text` posts carry content in the payload, not a page to fetch.
-- Items drop off the front page quickly, so points are only comparable within a run. Snapshot
-  them; never backfill.
-- The front page is ~30 items; `hitsPerPage=60` is a safe upper bound.
-- No key, no documented rate limit, but be polite: one request per run and a real User-Agent.
+- Ask HN, Show HN, and job posts have no outbound `url`, so the HN page is the right link
+  anyway.
+- Items drop off search results over time, so run history is the only record of earlier
+  results.
+- No key and no documented rate limit, but be polite: one request per target per run and a
+  real User-Agent. The User-Agent with a contact email is not built yet (see
+  `docs/phase-0.md` §0).
