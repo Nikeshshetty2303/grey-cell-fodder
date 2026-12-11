@@ -1,4 +1,6 @@
-import { providerName, timeAgo, runTime, plainText, safeUrl, plural } from "./format.js";
+import {
+  providerName, timeAgo, runTime, cleanSnippet, compactCount, durationLabel, safeUrl, plural,
+} from "./format.js?v=briefing";
 import { itemKey } from "./store.js?v=provider-limits";
 
 // All DOM is built with textContent / setAttribute, never innerHTML, since
@@ -51,9 +53,13 @@ export function renderFilters(container, groups, total, active, onPick) {
   for (const [provider, items] of groups) container.append(chip(provider, providerName(provider), items.length));
 }
 
+const SAVE_ICON = "M6.5 4.5h11v15l-5.5-3.75L6.5 19.5z";
+
 export function updateSaveButton(button, saved) {
   button.setAttribute("aria-pressed", String(saved));
   button.title = saved ? "Remove bookmark" : "Bookmark for later";
+  const label = button.querySelector(".act-label");
+  if (label) label.textContent = saved ? "Saved" : "Save";
 }
 
 // Feather "thumbs-up" and "thumbs-down" paths (MIT).
@@ -63,21 +69,30 @@ const DOWN_REASONS = [
   ["off_topic", "Off-topic"], ["clickbait", "Clickbait or hype"], ["seen_it", "Seen it"],
   ["too_basic", "Too basic"], ["too_advanced", "Too advanced"],
 ];
+const reasonLabel = (reason) => DOWN_REASONS.find(([key]) => key === reason)?.[1] ?? "No reason given";
 
-// A rating records why an item was good or bad, which a bookmark or an open cannot say.
+function action(label, title, icon, props = {}) {
+  return el("button", { class: "act", type: "button", title, ...props },
+    lineIcon(icon), el("span", { class: "act-label", text: label }));
+}
+
+// A rating says why an item was good or bad, which a bookmark or an open cannot say.
+// A skipped item collapses to one line, and "Show" brings it back without undoing the rating.
 function ratingControls(it, options, position) {
   const { rating, onRate } = options;
-  if (!onRate) return { buttons: [], panel: null, down: false };
+  if (!onRate) return { buttons: [], panel: null, hidden: null, skipped: false };
   const current = rating(it);
-  const up = el("button", {
-    class: "rate-btn", type: "button", title: "Relevant. Show me more like this",
-    "aria-label": `Relevant: ${it.title}`, "aria-pressed": String(current?.verdict === "up"),
-  }, lineIcon(THUMB_UP));
-  const down = el("button", {
-    class: "rate-btn", type: "button", title: "Not for me",
-    "aria-label": `Not for me: ${it.title}`, "aria-pressed": String(current?.verdict === "down"),
+  const up = action("Useful", "Useful. Show me more like this", THUMB_UP, {
+    "aria-label": `Useful: ${it.title}`, "aria-pressed": String(current?.verdict === "up"),
+  });
+  const down = action("Skip", "Not for me", THUMB_DOWN, {
+    "aria-label": `Skip: ${it.title}`, "aria-pressed": String(current?.verdict === "down"),
     "aria-expanded": "false",
-  }, lineIcon(THUMB_DOWN));
+  });
+  const note = el("span", {
+    class: "item-hidden-note",
+    text: current?.verdict === "down" ? `Skipped · ${reasonLabel(current.reason)}` : "",
+  });
   const row = () => up.closest(".item");
 
   async function submit(verdict, reason) {
@@ -88,8 +103,11 @@ function ratingControls(it, options, position) {
       up.setAttribute("aria-pressed", String(verdict === "up"));
       down.setAttribute("aria-pressed", String(verdict === "down"));
       down.setAttribute("aria-expanded", "false");
-      item.classList.toggle("rated-down", verdict === "down");
       item.classList.remove("rating-open");
+      if (verdict === "down") {
+        note.textContent = `Skipped · ${reasonLabel(reason)}`;
+        item.classList.add("rated-down");
+      }
     } catch { /* onRate reports the failure */ } finally {
       item.removeAttribute("aria-busy");
     }
@@ -100,31 +118,62 @@ function ratingControls(it, options, position) {
     row().classList.toggle("rating-open", open);
     down.setAttribute("aria-expanded", String(open));
   });
-  const panel = el("div", { class: "rate-reasons", role: "group", "aria-label": "Why is this not for you?" },
+  const panel = el("div", { class: "rate-reasons", role: "group", "aria-label": "Why skip this?" },
+    el("span", { class: "rate-prompt", text: "Why skip it?" }),
     ...DOWN_REASONS.map(([reason, label]) =>
       el("button", { class: "chip", type: "button", text: label, onclick: () => submit("down", reason) })),
     el("button", { class: "text-btn", type: "button", text: "No reason", onclick: () => submit("down", null) }),
   );
-  return { buttons: [up, down], panel, down: current?.verdict === "down" };
+  const hidden = el("div", { class: "item-hidden" },
+    el("span", { class: "item-hidden-title", text: it.title }), note,
+    el("button", { class: "text-btn", type: "button", text: "Show", onclick: () => row().classList.remove("rated-down") }),
+  );
+  return { buttons: [up, down], panel, hidden, skipped: current?.verdict === "down" };
 }
 
-function renderItem(it, options, position, showProvider = false) {
+// The first reason always states how the item reached the feed: followed or discovered.
+const FOLLOW = /^You follow /;
+
+function sourceBadge(it) {
+  const first = it.reasons?.[0] ?? "";
+  const tip = (it.reasons ?? []).join(" · ");
+  if (first.startsWith("You follow") || first.startsWith("From a source you follow")) {
+    const name = first.replace(FOLLOW, "");
+    return el("span", {
+      class: "badge followed", title: tip,
+      text: FOLLOW.test(first) ? `Following ${name}` : "Following",
+    });
+  }
+  if (first || it.discovery_topic) {
+    return el("span", {
+      class: "badge discovered", title: tip || it.discovery_topic,
+      text: it.discovery_topic ? `Discovered · ${it.discovery_topic}` : "Discovered",
+    });
+  }
+  return null;
+}
+
+function signals(it) {
+  const parts = [];
+  const points = it.signals?.points ?? Number((/([\d,]+) points/.exec((it.reasons ?? []).join(" ")) ?? [])[1]?.replace(/,/g, ""));
+  if (Number.isFinite(points) && points > 0) parts.push(`${compactCount(points)} points`);
+  const views = it.youtube_statistics?.view_count;
+  if (Number.isInteger(views)) parts.push(`${compactCount(views)} views`);
+  const seconds = it.signals?.duration_seconds;
+  if (Number.isInteger(seconds) && seconds > 0) parts.push(durationLabel(seconds));
+  return parts;
+}
+
+function renderItem(it, options, position) {
   const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
-  const snippet = plainText(it.snippet);
-  const counts = [
-    [it.youtube_statistics?.view_count, "view"],
-    [it.youtube_statistics?.like_count, "like"],
-    [it.youtube_statistics?.comment_count, "comment"],
-  ].filter(([count]) => Number.isInteger(count)).map(([count, label]) =>
-    el("span", { text: `${count.toLocaleString()} ${count === 1 ? label : `${label}s`}` }));
+  const snippet = cleanSnippet(it.snippet);
   const meta = el("div", { class: "item-meta" },
     it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null,
+    sourceBadge(it),
+    el("span", { text: providerName(it.provider) }),
     el("span", { text: timeAgo(it.published_at) }),
-    el("span", { class: "tag", text: it.content_type }),
-    showProvider ? el("span", { class: "tag", text: providerName(it.provider) }) : null,
-    it.discovery_topic ? el("span", { class: "tag", text: `Discovered · ${it.discovery_topic}` }) : null,
-    ...counts,
+    ...signals(it).map((text) => el("span", { text })),
   );
   const open = (event) => {
     if (event.currentTarget.getAttribute("href") === "#") {
@@ -140,65 +189,90 @@ function renderItem(it, options, position, showProvider = false) {
     onclick: open,
     onauxclick: (event) => { if (event.button === 1) open(event); },
   },
-    el("div", {},
+    el("div", { class: "item-main" },
       el("div", { class: "item-title", text: it.title }),
       meta,
-      it.reasons?.length ? el("p", { class: "item-why", text: it.reasons.join(" · ") }) : null,
       snippet ? el("p", { class: "item-snippet", text: snippet }) : null,
     ),
     it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
   );
-  const button = el("button", {
-    class: "save-item", type: "button", "data-item-key": key,
+  const button = action("Save", "Bookmark for later", SAVE_ICON, {
+    class: "act save-item", "data-item-key": key,
     "aria-label": `Bookmark ${it.title}`, disabled: !saveReady,
     onclick: (event) => onSave(it, position, event.currentTarget),
-  }, lineIcon("M6.5 4.5h11v15l-5.5-3.75L6.5 19.5z"));
+  });
   updateSaveButton(button, savedKeys.has(key));
   const rating = ratingControls(it, options, position);
   return el("div", {
-    class: "item" + (readSet.has(key) ? " read" : "") + (rating.down ? " rated-down" : ""),
-  }, link, el("div", { class: "item-actions" }, ...rating.buttons, button), rating.panel);
+    class: "item" + (readSet.has(key) ? " read" : "") + (rating.skipped ? " rated-down" : ""),
+  }, link, el("div", { class: "item-actions" }, ...rating.buttons, button), rating.panel, rating.hidden);
 }
 
-export function renderLaneFeed(container, items, lanes, options) {
-  const { coverage } = options;
-  const notices = Object.entries(Array.isArray(coverage) ? {} : coverage).map(([provider, counts]) =>
+function coverageLabel([represented, total]) {
+  return `${represented} of ${total} targets with results represented`;
+}
+
+export function coverageNotes(coverage) {
+  return Object.entries(Array.isArray(coverage) ? {} : coverage).map(([provider, counts]) =>
     el("p", { class: "sources-note" }, `${providerName(provider)} · ${coverageLabel(counts)}`));
+}
+
+export function renderRankedFeed(container, items, options) {
+  container.replaceChildren(...coverageNotes(options.coverage), el("article", { class: "bucket", "aria-label": "Ranked feed" },
+    items.map((item, index) => renderItem(item, options, index + 1))));
+}
+
+export function renderSavedFeed(container, items, options) {
+  container.replaceChildren(...items.map((item, index) => renderItem(item, options, index + 1)));
+}
+
+// Lanes appear in the order the domain profile defines. Unknown lanes follow.
+export function laneGroups(items, lanes) {
   const byLane = new Map();
   for (const item of items) {
     const id = item.lane ?? "other";
     if (!byLane.has(id)) byLane.set(id, []);
     byLane.get(id).push(item);
   }
-  // Lanes appear in the order the domain profile defines. Unknown lanes follow.
   const known = lanes.map((lane) => lane.id);
   const ids = [...known.filter((id) => byLane.has(id)), ...[...byLane.keys()].filter((id) => !known.includes(id))];
-  const names = new Map(lanes.map((lane) => [lane.id, lane.name]));
+  return ids.map((id) => {
+    const lane = lanes.find((entry) => entry.id === id);
+    return {
+      id, name: lane?.name ?? id.replace(/^\w/, (c) => c.toUpperCase()),
+      description: lane?.description ?? "", items: byLane.get(id),
+    };
+  });
+}
+
+export function renderLaneTabs(container, groups, total, active, onPick) {
+  container.replaceChildren();
+  container.hidden = groups.length === 0;
+  const tab = (key, label, n) =>
+    el("button", {
+      class: "lane-tab", type: "button", "aria-pressed": String(active === key),
+      onclick: () => onPick(key),
+    }, label, el("span", { class: "n", text: String(n) }));
+  container.append(tab("all", "All", total), ...groups.map((group) => tab(group.id, group.name, group.items.length)));
+}
+
+export function renderLaneFeed(container, groups, active, options) {
+  const visible = active === "all" ? groups : groups.filter((group) => group.id === active);
   let position = 0;
-  container.replaceChildren(...notices, ...ids.map((id) => {
-    const list = byLane.get(id);
-    const fresh = list.filter((item) => item.isNew).length;
-    return el("article", { class: "bucket", "aria-label": names.get(id) ?? id },
-      el("header", { class: "lane-head" },
-        el("h2", { class: "bucket-title", text: names.get(id) ?? id.replace(/^\w/, (c) => c.toUpperCase()) }),
-        el("span", { class: "bucket-count", text: String(list.length) }),
-        fresh ? el("span", { class: "bucket-new", text: `${fresh} new` }) : null,
-      ),
-      el("div", { class: "bucket-body" }, list.map((item) => renderItem(item, options, ++position, true))),
+  container.replaceChildren(...visible.map((group) => {
+    const fresh = group.items.filter((item) => item.isNew).length;
+    return el("article", { class: "bucket", "aria-label": group.name },
+      active === "all"
+        ? el("header", { class: "lane-head" },
+          el("div", {},
+            el("h2", { class: "bucket-title", text: group.name }),
+            group.description ? el("p", { class: "lane-purpose", text: group.description }) : null),
+          el("span", { class: "bucket-count", text: String(group.items.length) }),
+          fresh ? el("span", { class: "bucket-new", text: `${fresh} new` }) : null)
+        : el("p", { class: "lane-note", text: group.description || `${plural(group.items.length, "item")} in ${group.name}` }),
+      el("div", { class: "bucket-body" }, group.items.map((item) => renderItem(item, options, ++position))),
     );
   }));
-}
-
-export function renderRankedFeed(container, items, options) {
-  const { coverage } = options;
-  const notices = Object.entries(Array.isArray(coverage) ? {} : coverage).map(([provider, counts]) =>
-    el("p", { class: "sources-note" }, `${providerName(provider)} · ${coverageLabel(counts)}`));
-  container.replaceChildren(...notices, el("article", { class: "bucket", "aria-label": "Ranked feed" },
-    items.map((item, index) => renderItem(item, options, index + 1, true))));
-}
-
-export function renderSavedFeed(container, items, options) {
-  container.replaceChildren(...items.map((item, index) => renderItem(item, options, index + 1, true)));
 }
 
 export function retrievalDetails(run) {
@@ -244,10 +318,6 @@ function searchEvidence(label, trace) {
       ? el("p", { class: "sources-note", text: "The archive keeps the search summary. The full candidate list is available with the live run." })
       : null,
   ].filter(Boolean);
-}
-
-function coverageLabel([represented, total]) {
-  return `${represented} of ${total} targets with results represented`;
 }
 
 export function renderBuckets(container, groups, options) {

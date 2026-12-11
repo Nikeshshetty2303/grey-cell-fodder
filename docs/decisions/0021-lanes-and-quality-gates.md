@@ -47,6 +47,17 @@ clickbait, seen it, too basic, or too advanced. Ratings are stored with the run,
 lane, and ranker version. For now they only stop that item returning. Learning weights from
 them is later work.
 
+## Presentation
+
+A lane run opens as a compact briefing. A sticky lane switcher (All plus each lane, with counts)
+sits under a small header, and each lane has a one-line purpose from its `description` in the
+profile. A row shows the title, one badge that says whether the item comes from a followed
+source or from discovery, the source, age, and points, views, or length, and a short
+description stripped of links, timestamps, and promotion. Actions are labeled: Useful, Skip
+(which asks why), and Save. A skipped item collapses to one line with a Show link. Provider
+filters and coverage notes live under "Sources & details". Runs from before lanes keep the
+provider view. The badge reads the first reason, which is always how the item reached the feed.
+
 ## Storage
 
 Schema version 5 adds `lane` and `reasons` to `feed_run_items` and a `feed_ratings` table.

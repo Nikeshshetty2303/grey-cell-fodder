@@ -31,6 +31,7 @@
 - [x] Config-driven intent lanes per domain (What's new, Learn, Research, Articles for AI Engineering), each with its own freshness, maximum age, and followed/discovery split (ADR 0021)
 - [x] Quality gates: anchor and negative terms, hype patterns, Hacker News points floor, YouTube Shorts and stats before ranking, and no repeats of opened, saved, rated, or stale items
 - [x] Every feed item shows why it was chosen; thumbs up and down with a reason are stored per run, position, and lane
+- [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
 
 ## Next (in order)
 

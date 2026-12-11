@@ -66,6 +66,7 @@ class Lane(BaseModel):
 
     id: LaneId
     name: ConceptName
+    description: str = Field(default="", max_length=160)  # one line: what this lane is for
     slots: int = Field(gt=0, le=50)
     providers: list[Provider] = Field(default_factory=list)  # empty means any provider
     content_types: list[ContentType] = Field(default_factory=list)  # empty means any type

@@ -1,4 +1,4 @@
-import { providerName } from "./format.js";
+import { providerName } from "./format.js?v=briefing";
 import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=youtube-concepts";
 
 const sourceCards = document.querySelector("#source-cards");

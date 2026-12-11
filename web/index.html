@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=lanes">
+  <link rel="stylesheet" href="styles.css?v=briefing">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -71,7 +71,7 @@
       <section id="view-feed" data-view="feed" aria-labelledby="feed-title">
         <div class="page-head">
           <div>
-            <h1 id="feed-title" tabindex="-1">Knowledge feed</h1>
+            <h1 id="feed-title" tabindex="-1">Today’s feed</h1>
             <p id="stage-meta" class="page-meta" hidden></p>
           </div>
           <div class="feed-actions">
@@ -87,8 +87,18 @@
         </div>
         <div class="status" id="status" role="status" aria-live="polite"></div>
         <div class="viewing" id="viewing" hidden></div>
+        <p class="hint" id="rating-hint" hidden>
+          <span>Mark items <strong>Useful</strong> or <strong>Skip</strong>. Your choices keep repeats out and will teach the ranking.</span>
+          <button class="text-btn" id="hint-dismiss" type="button">Got it</button>
+        </p>
+        <nav class="lane-tabs" id="lane-tabs" aria-label="Lanes" hidden></nav>
         <nav class="filters" id="filters" aria-label="Filter by source" hidden></nav>
         <div id="buckets" class="buckets" aria-label="Feed results"></div>
+        <details class="feed-details" id="feed-details" hidden>
+          <summary>Sources &amp; details</summary>
+          <nav class="filters" id="detail-filters" aria-label="Filter by source"></nav>
+          <div id="coverage-notes"></div>
+        </details>
         <div id="feed-empty" class="empty-state" hidden>
           <h2>No results yet</h2>
           <p>Add sources in <a href="#settings">Settings</a> or enable Discover, then run the feed.</p>
@@ -220,7 +230,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=lanes"></script>
+  <script type="module" src="js/app.js?v=briefing"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

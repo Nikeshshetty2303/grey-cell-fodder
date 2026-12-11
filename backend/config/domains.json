@@ -37,6 +37,7 @@
       {
         "id": "latest",
         "name": "What's new",
+        "description": "Releases, launches, and fresh discussion from the last two weeks.",
         "slots": 6,
         "providers": ["hacker_news", "youtube", "substack"],
         "half_life_days": 3,
@@ -52,6 +53,7 @@
       {
         "id": "learn",
         "name": "Learn",
+        "description": "Explainers and walkthroughs at a practitioner level.",
         "slots": 6,
         "providers": ["youtube", "substack"],
         "content_types": ["video", "article"],
@@ -69,6 +71,7 @@
       {
         "id": "research",
         "name": "Research",
+        "description": "Papers with a practical angle for AI engineers.",
         "slots": 4,
         "providers": ["arxiv"],
         "content_types": ["paper"],
@@ -85,6 +88,7 @@
       {
         "id": "read",
         "name": "Articles",
+        "description": "Write-ups and discussion worth reading in full.",
         "slots": 6,
         "providers": ["substack", "hacker_news"],
         "content_types": ["article", "post"],

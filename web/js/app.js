@@ -5,9 +5,10 @@ import {
 } from "./store.js?v=sqlite-preferences";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-  renderLaneFeed, renderSavedFeed, updateSaveButton, retrievalDetails,
-} from "./render.js?v=lanes";
-import { providerName, runTime, plural } from "./format.js";
+  renderLaneFeed, renderLaneTabs, laneGroups, coverageNotes, renderSavedFeed,
+  updateSaveButton, retrievalDetails,
+} from "./render.js?v=briefing";
+import { providerName, runTime, plural } from "./format.js?v=briefing";
 import { showSources, sourceSettings } from "./sources.js?v=run-details";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
 import { showConcepts } from "./concepts.js?v=concept-search-order";
@@ -29,6 +30,8 @@ const ui = {
   settings: $("view-settings"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
   discoveryProfile: $("discovery-profile"),
+  laneTabs: $("lane-tabs"), details: $("feed-details"), detailFilters: $("detail-filters"),
+  coverageNotes: $("coverage-notes"), hint: $("rating-hint"), hintDismiss: $("hint-dismiss"),
 };
 
 const state = {
@@ -36,6 +39,7 @@ const state = {
   runs: [],
   viewId: null,          // run currently on screen (null = nothing yet)
   filter: "all",
+  lane: "all",           // lane tab on screen for runs ranked into lanes
   collapsed: new Set(),
   read: loadRead(),
   running: false,
@@ -58,6 +62,11 @@ const latestId = () => state.runs[0]?.id ?? null;
 /* ---------- rendering ---------- */
 function setMainState(s) { ui.main.dataset.state = s; }
 
+const HINT_KEY = "gcf:hint-ratings";
+function hintDismissed() {
+  try { return localStorage.getItem(HINT_KEY) === "1"; } catch { return false; }
+}
+
 function paintEmptyState() {
   ui.feedEmpty.hidden = Boolean(currentRun() || state.running || ui.status.childElementCount);
 }
@@ -76,23 +85,33 @@ function paint() {
 
   if (!run) {
     ui.filters.hidden = true; ui.viewing.hidden = true; ui.meta.hidden = true;
+    ui.laneTabs.hidden = true; ui.details.hidden = true; ui.hint.hidden = true;
     ui.buckets.replaceChildren();
     return;
   }
 
   const groups = groupByProvider(run.items);
   if (state.filter !== "all" && !groups.some(([p]) => p === state.filter)) state.filter = "all";
+  // Runs ranked into lanes read by intent. Older runs keep the provider view.
+  const laneRun = run.items.some((item) => item.lane);
+  const fresh = run.items.filter((item) => item.isNew).length;
 
   ui.meta.hidden = false;
   ui.meta.replaceChildren();
   const strong = document.createElement("strong");
-  strong.textContent = plural(run.items.length, "item");
-  ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${runTime(run.at).toLowerCase()}`);
+  if (laneRun) {
+    strong.textContent = plural(run.items.length, "pick");
+    ui.meta.append(strong, `${fresh ? ` · ${fresh} new` : ""} · ${runTime(run.at).toLowerCase()}`);
+  } else {
+    strong.textContent = plural(run.items.length, "item");
+    ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${runTime(run.at).toLowerCase()}`);
+  }
 
-  renderFilters(ui.filters, groups, run.items.length, state.filter, (key) => {
+  const providerChips = laneRun ? ui.detailFilters : ui.filters;
+  renderFilters(providerChips, groups, run.items.length, state.filter, (key) => {
     state.filter = key;
     paint();
-    ui.filters.querySelector('[aria-pressed="true"]').focus();
+    providerChips.querySelector('[aria-pressed="true"]').focus();
   });
   const feedOptions = {
     ...itemOptions("feed", run.id),
@@ -104,14 +123,24 @@ function paint() {
       document.getElementById(`bucket-${p}`).previousElementSibling.focus();
     },
   };
-  if (run.items.some((item) => item.lane)) {
-    // Runs ranked into lanes read by intent. Older runs keep the provider view below.
+  ui.laneTabs.hidden = !laneRun;
+  ui.details.hidden = !laneRun;
+  ui.hint.hidden = !laneRun || hintDismissed();
+  if (laneRun) {
+    ui.filters.hidden = true;
     const shown = state.filter === "all" ? run.items : run.items.filter((item) => item.provider === state.filter);
-    renderLaneFeed(ui.buckets, shown, domains[state.domain]?.lanes ?? [], feedOptions);
+    const lanes = laneGroups(shown, domains[state.domain]?.lanes ?? []);
+    if (state.lane !== "all" && !lanes.some((lane) => lane.id === state.lane)) state.lane = "all";
+    renderLaneTabs(ui.laneTabs, lanes, shown.length, state.lane, (key) => {
+      state.lane = key;
+      paint();
+      ui.laneTabs.querySelector('[aria-pressed="true"]').focus();
+    });
+    renderLaneFeed(ui.buckets, lanes, state.lane, feedOptions);
+    ui.coverageNotes.replaceChildren(...coverageNotes(run.coverage ?? {}));
   } else if ((run.discover ?? run.discoverAI) && state.filter === "all") {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
-  }
-  else renderBuckets(ui.buckets, groups, feedOptions);
+  } else renderBuckets(ui.buckets, groups, feedOptions);
   syncSaveButtons();
 
   const past = run.id !== latestId();
@@ -235,6 +264,7 @@ function openRun(id) {
   if (!id) return;
   state.viewId = id;
   state.filter = "all";
+  state.lane = "all";
   setMainState("done");
   showStatus("");
   paint();
@@ -282,6 +312,7 @@ async function run() {
     }
     state.viewId = saved.id;
     state.filter = "all";
+    state.lane = "all";
     const fresh = saved.items.filter((i) => i.isNew).length;
     showStatus(fresh ? `Run complete. ${plural(fresh, "new item")} since the previous run.` : "Run complete.");
     setMainState("done");
@@ -316,6 +347,7 @@ async function changeDomain(domain) {
   state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
   state.filter = "all";
+  state.lane = "all";
   state.collapsed.clear();
   ui.domain.value = domain;
   state.historyBusy = !demoMode;
@@ -450,6 +482,10 @@ for (const button of settingsSections) {
   });
 }
 ui.run.addEventListener("click", run);
+ui.hintDismiss.addEventListener("click", () => {
+  try { localStorage.setItem(HINT_KEY, "1"); } catch { /* the hint just returns next visit */ }
+  ui.hint.hidden = true;
+});
 
 ui.historyClear.addEventListener("click", async () => {
   if (state.running || state.historyBusy) return;
