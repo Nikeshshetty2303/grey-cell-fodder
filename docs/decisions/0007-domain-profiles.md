@@ -4,8 +4,8 @@
 **Date:** 5 Dec 2026
 
 The application keeps a shared provider and target catalog in `sources.json`. Each
-profile in `domains.json` selects catalog target IDs and defines its discovery topics,
-and queries. Profiles use the existing provider adapters. AI
+profile in `domains.json` selects catalog target IDs and defines its topics.
+Discovery queries are derived from them (ADR 0025). Profiles use the existing provider adapters. AI
 Engineering is the default and the first shipped profile.
 
 The active profile controls which targets, limits, and discovery settings the refresh

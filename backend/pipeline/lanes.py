@@ -7,6 +7,7 @@ from typing import Self
 from ..config.domains import Lane, LaneWeights, QualityConfig
 from ..model.content import ContentItem
 from ..model.history import SeenInfo
+from ..model.judgment import Judgment
 from .quality import hype_score, percentiles, repeat_penalty, term_matches
 from .ranking import Candidate, matching_topics
 
@@ -17,6 +18,8 @@ SEARCH_PRIOR = 0.25
 CURATED_PRIOR = 0.25
 ANCHOR_MISS_NOISE = 0.4
 BLOCKED_TERM_NOISE = 0.6
+# A followed source's item the judge found unwanted stays, but well down the lane.
+UNWANTED_NOISE = 0.5
 
 
 @dataclass
@@ -27,6 +30,7 @@ class RankingContext:
     history: dict[tuple[str, str], SeenInfo]
     target_names: dict[str, str]
     curated: frozenset[str] = frozenset()  # IDs of pre-vetted pool targets
+    judgments: dict[tuple[str, str], Judgment] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -38,6 +42,7 @@ class RankingContext:
         target_names: dict[str, str],
         default_slots: int,
         curated: frozenset[str] = frozenset(),
+        judgments: dict[tuple[str, str], Judgment] | None = None,
     ) -> Self:
         # A domain without lanes still gets a sensible single list.
         return cls(
@@ -47,6 +52,7 @@ class RankingContext:
             history,
             target_names,
             curated,
+            judgments or {},
         )
 
 
@@ -68,6 +74,8 @@ class _Entry:
     noise: float
     repeat: float
     curated: bool = False
+    # (fit + substance) / 10 from the judge. Unjudged items sit in the middle.
+    quality: float = 0.5
     # Percentile within the provider, by basis. A missing signal is neutral.
     engagement: dict[str, float] = field(default_factory=dict)
     scores: dict[str, float] = field(default_factory=dict)
@@ -120,14 +128,36 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
     if curated:
         relevance = min(1.0, relevance + CURATED_PRIOR)
     matched = [topic for topic in ctx.topics if topic in in_title | in_snippet]
-    return _Entry(candidate, followed, relevance, matched, noise, repeat, curated)
+
+    quality_score = 0.5
+    judgment = ctx.judgments.get((item.provider, item.external_id))
+    if judgment is not None:
+        # The judge read the item. The keyword checks above only guessed.
+        # A pitch with real substance stays, and so does release news, which is promotional
+        # by nature but is exactly what the What's new lane is for.
+        thin_pitch = (
+            judgment.vendor_pitch
+            and judgment.substance <= 2
+            and judgment.format not in ("release", "news")
+        )
+        unwanted = thin_pitch or judgment.fit <= 1 or judgment.hype >= 4
+        if unwanted and not followed:
+            return None
+        depth = quality.depth_penalty.get(judgment.depth, 0.0)
+        noise = min(1.0, noise + UNWANTED_NOISE * unwanted + depth)
+        relevance = judgment.fit / 5
+        quality_score = (judgment.fit + judgment.substance) / 10
+    return _Entry(candidate, followed, relevance, matched, noise, repeat, curated, quality_score)
 
 
 def _raw_engagement(item: ContentItem, now: datetime) -> tuple[float, float, float | None] | None:
     """Per-day rate, total, and like ratio, from points or YouTube stats."""
-    if item.signals and item.signals.points is not None:
-        points = float(item.signals.points)
-        return points, points, None
+    signals = item.signals
+    points = signals.points if signals and signals.points is not None else None
+    if points is None and signals and signals.discussion_points is not None:
+        points = signals.discussion_points
+    if points is not None:
+        return float(points), float(points), None
     stats = item.youtube_statistics
     views = stats.view_count if stats else None
     if stats is None or views is None:
@@ -182,6 +212,7 @@ def _score(entry: _Entry, lane: Lane, now: datetime) -> float:
         + weights.trust * entry.followed
         + weights.engagement * entry.engagement.get(lane.engagement_basis, 0.5)
         + weights.cue * cue
+        + weights.quality * entry.quality
         - weights.noise * entry.noise
         - weights.repeat * entry.repeat
     )
@@ -277,9 +308,54 @@ def _reasons(entry: _Entry, ctx: RankingContext) -> list[str]:
     label = POINTS_LABEL.get(item.provider)
     if label and item.signals and item.signals.points is not None:
         reasons.append(f"{item.signals.points:,} {label}")
+    elif item.signals and item.signals.discussion_points:
+        reasons.append(f"Discussed on Hacker News ({item.signals.discussion_points:,} points)")
     if entry.matched:
         reasons.append("Covers " + ", ".join(entry.matched[:2]))
     return reasons
+
+
+def _scored(
+    candidates: list[Candidate], ctx: RankingContext, now: datetime
+) -> dict[str, list[_Entry]]:
+    """Gate the candidates and score every survivor for each lane it may enter."""
+    entries = _drop_duplicate_papers(
+        [entry for candidate in candidates if (entry := _prepare(candidate, ctx, now))]
+    )
+    _apply_engagement(entries, now)
+    eligible: dict[str, list[_Entry]] = {}
+    for lane in ctx.lanes:
+        eligible[lane.id] = [entry for entry in entries if _eligible(entry, lane, now)]
+        for entry in eligible[lane.id]:
+            entry.scores[lane.id] = _score(entry, lane, now)
+    return eligible
+
+
+def shortlist(
+    candidates: list[Candidate],
+    ctx: RankingContext,
+    now: datetime,
+    *,
+    per_lane: int = 3,
+    limit: int = 60,
+) -> list[Candidate]:
+    """The candidates most likely to be shown, worth reading closely before allocation.
+
+    Lanes take turns, so a lane late in the profile is not crowded out by the limit.
+    """
+    eligible = _scored(candidates, ctx, now)
+    ranked = [
+        sorted(eligible[lane.id], key=lambda entry: entry.scores[lane.id], reverse=True)[
+            : lane.slots * per_lane
+        ]
+        for lane in ctx.lanes
+    ]
+    picks: dict[int, Candidate] = {}
+    for position in range(max((len(entries) for entries in ranked), default=0)):
+        for entries in ranked:
+            if position < len(entries) and len(picks) < limit:
+                picks.setdefault(id(entries[position].candidate), entries[position].candidate)
+    return list(picks.values())
 
 
 def allocate(
@@ -294,16 +370,7 @@ def allocate(
     research is not starved by broader lanes. Results come back in lane order, and every
     item carries its lane and the reasons it was chosen.
     """
-    entries = _drop_duplicate_papers(
-        [entry for candidate in candidates if (entry := _prepare(candidate, ctx, now))]
-    )
-    _apply_engagement(entries, now)
-    eligible: dict[str, list[_Entry]] = {}
-    for lane in ctx.lanes:
-        eligible[lane.id] = [entry for entry in entries if _eligible(entry, lane, now)]
-        for entry in eligible[lane.id]:
-            entry.scores[lane.id] = _score(entry, lane, now)
-
+    eligible = _scored(candidates, ctx, now)
     order = sorted(
         range(len(ctx.lanes)), key=lambda index: (len(eligible[ctx.lanes[index].id]), index)
     )
@@ -319,8 +386,13 @@ def allocate(
     selected: list[Candidate] = []
     for lane in ctx.lanes:
         for entry in chosen[lane.id]:
-            entry.candidate.item = entry.candidate.item.model_copy(
-                update={"lane": lane.id, "reasons": _reasons(entry, ctx)}
+            item = entry.candidate.item
+            entry.candidate.item = item.model_copy(
+                update={
+                    "lane": lane.id,
+                    "reasons": _reasons(entry, ctx),
+                    "judgment": ctx.judgments.get((item.provider, item.external_id)),
+                }
             )
             selected.append(entry.candidate)
     return selected

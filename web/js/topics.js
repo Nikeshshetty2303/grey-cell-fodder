@@ -1,31 +1,33 @@
-import { loadPreferences, setConcepts } from "./source-preferences.js?v=youtube-concepts";
+import { loadPreferences, setTopics } from "./source-preferences.js?v=topics";
 
-const form = document.getElementById("concept-form");
-const editor = document.getElementById("concept-editor");
-const editorTitle = document.getElementById("concept-editor-title");
-const formStatus = document.getElementById("concept-form-status");
-const list = document.getElementById("concept-list");
-const status = document.getElementById("concept-status");
-const add = document.getElementById("concept-add");
-const cancel = document.getElementById("concept-cancel");
+const form = document.getElementById("topic-form");
+const editor = document.getElementById("topic-editor");
+const editorTitle = document.getElementById("topic-editor-title");
+const formStatus = document.getElementById("topic-form-status");
+const list = document.getElementById("topic-list");
+const status = document.getElementById("topic-status");
+const add = document.getElementById("topic-add");
+const cancel = document.getElementById("topic-cancel");
 const nameField = form.elements.namedItem("name");
+const descriptionField = form.elements.namedItem("description");
 const searchOrderField = form.elements.namedItem("search_order");
+const arxivField = form.elements.namedItem("arxiv_query");
 const phrases = {
-  rows: document.getElementById("concept-phrases"),
-  add: document.getElementById("concept-add-phrase"),
+  rows: document.getElementById("topic-phrases"),
+  add: document.getElementById("topic-add-phrase"),
   label: "Search phrase",
   placeholder: "e.g. context management for LLMs",
   limit: 8,
 };
 const terms = {
-  rows: document.getElementById("concept-terms"),
-  add: document.getElementById("concept-add-term"),
+  rows: document.getElementById("topic-terms"),
+  add: document.getElementById("topic-add-term"),
   label: "Related term",
   placeholder: "e.g. context compaction",
   limit: 20,
 };
 let domain;
-let concepts = [];
+let topics = [];
 let editing = -1;
 let request = 0;
 
@@ -47,13 +49,15 @@ function closeEditor() {
 }
 
 function openEditor(index) {
-  const concept = concepts[index];
+  const topic = topics[index];
   editing = index;
-  editorTitle.textContent = concept ? "Edit concept" : "New concept";
-  nameField.value = concept?.name ?? "";
-  searchOrderField.value = concept?.search_order ?? "relevance";
-  setRows(phrases, concept?.phrases ?? [""]);
-  setRows(terms, concept?.terms ?? []);
+  editorTitle.textContent = topic ? "Edit topic" : "New topic";
+  nameField.value = topic?.name ?? "";
+  descriptionField.value = topic?.description ?? "";
+  searchOrderField.value = topic?.search_order ?? "relevance";
+  arxivField.value = topic?.arxiv_query ?? "";
+  setRows(phrases, topic?.phrases ?? []);
+  setRows(terms, topic?.terms ?? (topic ? [] : [""]));
   formStatus.textContent = "";
   editor.showModal();
   nameField.focus();
@@ -100,44 +104,54 @@ for (const group of [phrases, terms]) {
 }
 
 function write(next) {
-  concepts = next;
-  setConcepts(domain, next);
+  topics = next;
+  setTopics(domain, next);
   render();
 }
 
+function line(text, hidden = false) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  p.hidden = hidden || !text;
+  return p;
+}
+
 function render() {
-  add.disabled = concepts.length >= 20;
-  list.replaceChildren(...concepts.map((concept, index) => {
+  add.disabled = topics.length >= 20;
+  status.textContent = topics.length ? "" : "No topics yet. Add one so Discover has something to look for.";
+  list.replaceChildren(...topics.map((topic, index) => {
     const row = document.createElement("li");
     row.className = "concept-row source-card";
     const description = document.createElement("div");
     const heading = document.createElement("strong");
-    heading.textContent = concept.name;
-    const phrases = document.createElement("p");
-    phrases.textContent = concept.phrases.join(" · ");
-    const terms = document.createElement("p");
-    terms.textContent = concept.terms.length ? `Related terms: ${concept.terms.join(", ")}` : "";
-    terms.hidden = !concept.terms.length;
-    description.append(heading, phrases, terms);
+    heading.textContent = topic.name;
+    description.append(
+      heading,
+      line(topic.description),
+      line(topic.terms.length ? `Related terms: ${topic.terms.join(", ")}` : ""),
+      line(topic.phrases.length
+        ? `YouTube: ${topic.phrases.join(" · ")}`
+        : "Not searched on YouTube. Add a search phrase to include it."),
+    );
     const controls = document.createElement("div");
     controls.className = "source-target-controls";
     const toggle = document.createElement("input");
     toggle.type = "checkbox";
     toggle.className = "source-switch";
     toggle.setAttribute("role", "switch");
-    toggle.setAttribute("aria-label", `Activate ${concept.name}`);
-    toggle.checked = concept.enabled;
+    toggle.setAttribute("aria-label", `Activate ${topic.name}`);
+    toggle.checked = topic.enabled;
     toggle.addEventListener("change", () => {
-      const next = concepts.with(index, { ...concept, enabled: toggle.checked });
-      concepts = next;
-      setConcepts(domain, next);
+      const next = topics.with(index, { ...topic, enabled: toggle.checked });
+      topics = next;
+      setTopics(domain, next);
     });
-    const edit = action("Edit", concept.name, () => openEditor(index));
+    const edit = action("Edit", topic.name, () => openEditor(index));
     edit.classList.add("concept-edit");
     controls.append(toggle, edit,
-      action("Remove", concept.name, () => {
+      action("Remove", topic.name, () => {
         closeEditor();
-        write(concepts.filter((_, position) => position !== index));
+        write(topics.filter((_, position) => position !== index));
         add.focus();
       }));
     row.append(description, controls);
@@ -145,21 +159,20 @@ function render() {
   }));
 }
 
-export async function showConcepts(selectedDomain, defaults = []) {
+export async function showTopics(selectedDomain, defaults = []) {
   const current = ++request;
   domain = selectedDomain;
   closeEditor();
   list.replaceChildren();
   add.disabled = true;
-  status.textContent = "Loading concepts…";
+  status.textContent = "Loading topics…";
   try {
     const setup = await loadPreferences(selectedDomain);
     if (current !== request) return;
-    concepts = setup.concepts ?? defaults;
-    status.textContent = "";
+    topics = setup.topics ?? defaults;
     render();
   } catch {
-    if (current === request) status.textContent = "Could not load concepts.";
+    if (current === request) status.textContent = "Could not load topics.";
   }
 }
 
@@ -169,22 +182,25 @@ const values = (group) => [...new Set([...group.rows.querySelectorAll("input")]
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const name = nameField.value.trim();
-  const searchPhrases = values(phrases);
-  if (!name || !searchPhrases.length) {
-    formStatus.textContent = "Enter a concept name and at least one search phrase.";
+  if (!name) {
+    formStatus.textContent = "Enter a topic name.";
     return;
   }
-  if (concepts.some((item, index) => index !== editing && item.name.toLowerCase() === name.toLowerCase())) {
-    formStatus.textContent = "A concept with that name already exists.";
+  if (topics.some((item, index) => index !== editing && item.name.toLowerCase() === name.toLowerCase())) {
+    formStatus.textContent = "A topic with that name already exists.";
     return;
   }
-  const index = editing < 0 ? concepts.length : editing;
-  const concept = {
-    name, phrases: searchPhrases, terms: values(terms),
-    enabled: concepts[index]?.enabled ?? true,
+  const index = editing < 0 ? topics.length : editing;
+  const topic = {
+    name,
+    description: descriptionField.value.trim(),
+    phrases: values(phrases),
+    terms: values(terms),
+    enabled: topics[index]?.enabled ?? true,
     search_order: searchOrderField.value,
+    arxiv_query: arxivField.value.trim() || null,
   };
-  const next = index === concepts.length ? [...concepts, concept] : concepts.with(index, concept);
+  const next = index === topics.length ? [...topics, topic] : topics.with(index, topic);
   closeEditor();
   write(next);
   list.children[index].querySelector(".concept-edit").focus();

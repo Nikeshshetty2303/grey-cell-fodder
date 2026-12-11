@@ -4,3 +4,4 @@ pydantic>=2,<3
 httpx
 python-dotenv
 feedparser
+youtube-transcript-api>=1.2,<2

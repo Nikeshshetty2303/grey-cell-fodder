@@ -13,6 +13,7 @@ from ..model.content import ContentItem
 from .substack import HOSTED_PUBLICATION
 
 SEARCH_URL = "https://api.tavily.com/search"
+USAGE_URL = "https://api.tavily.com/usage"
 SEARCH_RESULTS = 12
 POST_PATH = re.compile(r"/p/[a-zA-Z0-9_-]{1,200}/?")
 POST_WINDOW = timedelta(days=30)
@@ -24,6 +25,17 @@ def tavily_search_enabled() -> bool:
 
 def tavily_api_key() -> str | None:
     return os.getenv("TAVILY_API_KEY", "").strip() or None
+
+
+async def fetch_usage(api_key: str, client: httpx.AsyncClient) -> dict[str, object] | None:
+    """Plan and key usage. Reading it costs no credits."""
+    try:
+        response = await client.get(USAGE_URL, headers={"Authorization": f"Bearer {api_key}"})
+        response.raise_for_status()
+        data = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 class SearchResult(BaseModel):

@@ -20,18 +20,22 @@
 - [x] Successful feed runs persist per domain in SQLite with their original item order and details
 - [x] Domain source settings persist in SQLite with a one-time import from browser storage
 - [x] Bookmark icons toggle Saved items, with distinct open, save, and unsave feedback per domain
-- [x] Per-domain Concepts drive YouTube discovery, with query and candidate details in Run history
+- [x] One Topics list per domain drives every provider's discovery and the judge; Concepts and Discovery tabs are merged (ADR 0025)
 - [x] YouTube concept searches default to Relevance, with an optional Most viewed order per concept
 - [x] YouTube discovery slots follow the search result order and live cards show raw YouTube counts
 - [x] AI Engineering starts with Context Engineering, Harness Engineering, and LLM Releases
 - [x] YouTube Discover reserves a 30/70 split for selected channels and discovery, with backfill
-- [x] Concept editor uses a dedicated dialog with editable search phrase and related term rows
+- [x] Topic editor uses a dedicated dialog with description, related terms, YouTube phrases, and an optional arXiv query
 - [x] Private GitHub repository configured as the project remote
 - [x] Docs reconciled with the decisions above (11 Dec 2026 pass: ADR status lines, source notes, layout, and `docs/phase-0.md` §0 deviations)
 - [x] Config-driven intent lanes per domain (What's new, Learn, Research, Articles for AI Engineering), each with its own freshness, maximum age, and followed/discovery split (ADR 0021)
 - [x] Quality gates: anchor and negative terms, hype patterns, Hacker News points floor, YouTube Shorts and stats before ranking, and no repeats of opened, saved, rated, or stale items
 - [x] Every feed item shows why it was chosen; thumbs up and down with a reason are stored per run, position, and lane
 - [x] Curated source pools with no key: Hugging Face Daily Papers, lab and expert blog feeds, and GitHub releases for vLLM, Transformers, and MCP. Each target can be switched off in Settings (ADR 0022)
+- [x] Free LLM judge: OpenRouter `:free` models read the likeliest items (transcripts, full text, channel standing, Hacker News threads) and rate fit, depth, substance, hype, and vendor pitch. Ten items per request, cached once per item, at most 6 requests a run and 40 a day (ADR 0023)
+- [x] Settings → Usage: live OpenRouter and Tavily usage, the judge's daily budget, and an estimated YouTube quota, each with its reset time (ADR 0024)
+- [x] Persona file per domain (`backend/data/persona/<domain>.md`): stated preferences plus a summary of your activity rebuilt every run. The judge reads it. Settings → Persona edits the stated part and shows the summary
+- [x] The feed header warns when the judge budget or the free OpenRouter quota runs low
 - [x] YouTube selection judges every candidate on engagement (no early cut). Learn scores total views and like ratio instead of views per day. Shorts and videos under a minute are dropped
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
 
@@ -76,7 +80,7 @@
   defines its own lanes and terms there. See ADR 0021.
 - Public Substack discovery uses `TAVILY_SEARCH_ENABLED` and `TAVILY_API_KEY`. See ADR 0015.
 - Backend defaults live in `backend/config/sources.json`. See ADR 0013 for persistent source settings.
-- `backend/config/domains.json` defines each domain's default targets, concepts, and discovery profile.
+- `backend/config/domains.json` defines each domain's default targets, topics, lanes, and quality gates. Discovery queries are derived from topics (ADR 0025).
 - Run history, source settings, saved items, and feedback use `backend/data/feed.sqlite3`.
   Set `GCF_DB_PATH` to override it.
 - Estimated effort for Phase 0 is ~5 focused days, but 1–2 weeks part-time is realistic.

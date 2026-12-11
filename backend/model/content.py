@@ -1,5 +1,6 @@
 from pydantic import AwareDatetime, BaseModel, Field, HttpUrl, NonNegativeInt
 
+from .judgment import Judgment
 from .sources import ContentType, Provider
 
 
@@ -12,6 +13,8 @@ class YouTubeStatistics(BaseModel):
 class VideoDetails(BaseModel):
     statistics: YouTubeStatistics | None = None
     duration_seconds: NonNegativeInt | None = None
+    channel_id: str | None = None
+    channel_title: str | None = None
 
 
 class ItemSignals(BaseModel):
@@ -20,6 +23,11 @@ class ItemSignals(BaseModel):
     points: NonNegativeInt | None = None
     comments: NonNegativeInt | None = None
     duration_seconds: NonNegativeInt | None = None
+    author: str | None = None  # channel or writer, when the source names one
+    subscribers: NonNegativeInt | None = None
+    # A Hacker News thread about this article: social proof for sources with no engagement.
+    discussion_points: NonNegativeInt | None = None
+    discussion_comments: NonNegativeInt | None = None
 
 
 class ContentItem(BaseModel):
@@ -34,6 +42,9 @@ class ContentItem(BaseModel):
     discovery_topic: str | None = None
     youtube_statistics: YouTubeStatistics | None = None
     signals: ItemSignals | None = None
+    # Full text from the feed, for the judge only. Live only, never archived.
+    body: str | None = None
     # Per-run ranking output. The run archive stores these beside the item, not in its version.
     lane: str | None = None
     reasons: list[str] = Field(default_factory=list)
+    judgment: Judgment | None = None

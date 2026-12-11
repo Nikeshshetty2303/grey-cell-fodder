@@ -13,22 +13,30 @@ from pydantic import ValidationError
 from ..config.domains import (
     DEFAULT_DOMAIN,
     DiscoveryConfig,
+    DiscoveryQuery,
     DomainProfile,
     QualityConfig,
     load_domains,
 )
 from ..model.content import ContentItem, ItemSignals
 from ..model.sources import Source, SourceTarget
+from ..model.usage import RunUsage
 from ..model.youtube_discovery import YouTubeCandidate, YouTubeSearch
 from ..sources.arxiv import fetch_arxiv
 from ..sources.blogs import fetch_blog
 from ..sources.github import fetch_github_releases
-from ..sources.hacker_news import fetch_hacker_news
+from ..sources.hacker_news import fetch_hacker_news, find_discussion
 from ..sources.hf_papers import fetch_hf_papers
 from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
-from ..sources.youtube import fetch_youtube, fetch_youtube_details
-from .lanes import RankingContext, allocate
+from ..sources.youtube import (
+    fetch_channel_subscribers,
+    fetch_transcript,
+    fetch_youtube,
+    fetch_youtube_details,
+)
+from .judge import BATCH_SIZE, TRANSCRIPT_CHARS, JudgeRun, judge_items
+from .lanes import RankingContext, allocate, shortlist
 from .ranking import Candidate, merge_candidates
 from .youtube_discovery import collect_candidates
 
@@ -37,7 +45,11 @@ logger = logging.getLogger(__name__)
 
 TargetFetcher = Callable[[SourceTarget, httpx.AsyncClient], Awaitable[list[ContentItem]]]
 DISCOVERY_FETCH_LIMIT = 5
+# arXiv is asked once, with every topic in one query, so that one answer needs more room.
+DISCOVERY_FETCH_LIMITS = {"arxiv": 15}
 MAX_TARGET_FETCH = 50
+# Articles have no engagement of their own, so their Hacker News threads stand in for it.
+ARTICLE_PROVIDERS = frozenset({"blogs", "substack"})
 
 
 def load_sources(profile: DomainProfile | None = None) -> list[Source]:
@@ -92,7 +104,7 @@ async def _fetch_saved_targets(
 
 async def _fetch_discovery(
     source: Source,
-    searches: dict[str, str],
+    searches: list[DiscoveryQuery],
     client: httpx.AsyncClient,
     now: datetime,
     quality: QualityConfig,
@@ -101,23 +113,23 @@ async def _fetch_discovery(
         key = tavily_api_key() if tavily_search_enabled() else None
         if not searches or not key:
             return []
-        topic, query = next(iter(searches.items()))
+        first = searches[0]
         try:
-            items = await search_substack(query, client, key, now)
+            items = await search_substack(first.query, client, key, now)
         except (httpx.HTTPError, ValidationError):
             logger.warning("Public Substack discovery failed. Continuing with selected sources.")
             return []
-        return [(item, topic) for item in items]
+        return [(item, first.topic) for item in items]
     targets = [
         SourceTarget(
             id="discovery",
-            name=topic,
+            name=search.topic,
             kind="search",
-            target=query,
-            fetch_limit=DISCOVERY_FETCH_LIMIT,
+            target=search.query,
+            fetch_limit=DISCOVERY_FETCH_LIMITS.get(source.name, DISCOVERY_FETCH_LIMIT),
             min_points=quality.min_hn_points if source.name == "hacker_news" else 0,
         )
-        for topic, query in searches.items()
+        for search in searches
     ]
 
     async def fetch(target: SourceTarget) -> list[tuple[ContentItem, str]]:
@@ -139,11 +151,86 @@ async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncC
     if not api_key or not video_ids:
         return
     details = await fetch_youtube_details(video_ids, client, api_key)
+    channels = [found.channel_id for found in details.values() if found.channel_id]
+    subscribers = await fetch_channel_subscribers(channels, client, api_key) if channels else {}
     for candidate in candidates:
         found = details.get(candidate.item.external_id)
         if candidate.item.provider == "youtube" and found:
             candidate.item.youtube_statistics = found.statistics
-            candidate.item.signals = ItemSignals(duration_seconds=found.duration_seconds)
+            candidate.item.signals = ItemSignals(
+                duration_seconds=found.duration_seconds,
+                author=found.channel_title,
+                subscribers=subscribers.get(found.channel_id or ""),
+            )
+
+
+async def _add_discussions(candidates: list[Candidate], client: httpx.AsyncClient) -> None:
+    limit = asyncio.Semaphore(8)
+
+    async def one(candidate: Candidate) -> None:
+        async with limit:
+            try:
+                found = await find_discussion(str(candidate.item.url), client)
+            except (httpx.HTTPError, ValueError):
+                return
+        if found:
+            points, comments = found
+            signals = candidate.item.signals or ItemSignals()
+            candidate.item.signals = signals.model_copy(
+                update={"discussion_points": points, "discussion_comments": comments}
+            )
+
+    await asyncio.gather(*(one(candidate) for candidate in candidates))
+
+
+async def _transcripts(items: list[ContentItem]) -> dict[str, str]:
+    limit = asyncio.Semaphore(4)
+
+    async def one(item: ContentItem) -> tuple[str, str | None]:
+        async with limit:
+            text = await asyncio.to_thread(fetch_transcript, item.external_id, TRANSCRIPT_CHARS)
+        return item.external_id, text
+
+    pairs = await asyncio.gather(*(one(item) for item in items))
+    return {video_id: text for video_id, text in pairs if text}
+
+
+async def _judge(
+    candidates: list[Candidate],
+    ranking: RankingContext,
+    judge: JudgeRun,
+    client: httpx.AsyncClient,
+    now: datetime,
+    caps: dict[str, int | None],
+) -> None:
+    """Read the likeliest candidates closely: discussions, transcripts, then the judge.
+
+    A second pass judges items that would now be shown without a reading, because judged items
+    that dropped out leave room for unjudged ones further down.
+    """
+    picks = shortlist(candidates, ranking, now)
+    await _add_discussions([c for c in picks if c.item.provider in ARTICLE_PROVIDERS], client)
+    for _ in range(2):
+        pending = [
+            c.item for c in picks if (c.item.provider, c.item.external_id) not in ranking.judgments
+        ][: judge.gateway.remaining * BATCH_SIZE]
+        if not pending:
+            return
+        transcripts = await _transcripts([item for item in pending if item.provider == "youtube"])
+        found = await judge_items(pending, judge.persona, judge.gateway, client, transcripts)
+        ranking.judgments.update(found)
+        judge.new.update(found)
+        picks = allocate(candidates, ranking, now, caps)
+
+
+def quota_counter(usage: RunUsage) -> Callable[[httpx.Request], Awaitable[None]]:
+    """Count YouTube Data API units as requests go out. Google does not report them for keys."""
+
+    async def count(request: httpx.Request) -> None:
+        if request.url.host == "www.googleapis.com" and request.url.path.startswith("/youtube/v3/"):
+            usage.youtube_units += 100 if request.url.path.endswith("/search") else 1
+
+    return count
 
 
 def _coverage(
@@ -167,6 +254,8 @@ async def refresh_feed(
     discover: bool = False,
     youtube_search: YouTubeSearch | None = None,
     ranking: RankingContext | None = None,
+    judge: JudgeRun | None = None,
+    usage: RunUsage | None = None,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     load_dotenv()
     queries = (
@@ -207,7 +296,8 @@ async def refresh_feed(
     youtube_found: dict[str, tuple[ContentItem, YouTubeCandidate]] = {}
     youtube_followed_ids: set[str] = set()
 
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+    hooks = {"request": [quota_counter(usage)]} if usage is not None else {}
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, event_hooks=hooks) as client:
 
         async def pool(source: Source) -> list[Candidate]:
             if source.name == "youtube" and youtube_search is not None:
@@ -225,7 +315,7 @@ async def refresh_feed(
                 usual, discoveries = await asyncio.gather(
                     _fetch_saved_targets(source, client),
                     _fetch_discovery(
-                        source, queries.get(source.name, {}), client, now, ranking.quality
+                        source, queries.get(source.name, []), client, now, ranking.quality
                     ),
                 )
                 preserve_order = False
@@ -239,8 +329,10 @@ async def refresh_feed(
         batches = await asyncio.gather(*(pool(source) for source in enabled))
         candidates = [candidate for batch in batches for candidate in batch]
         await _add_youtube_details(candidates, client)
+        caps: dict[str, int | None] = {source.name: source.display_limit for source in enabled}
+        if judge is not None:
+            await _judge(candidates, ranking, judge, client, now, caps)
 
-    caps: dict[str, int | None] = {source.name: source.display_limit for source in enabled}
     selected = allocate(candidates, ranking, now, caps)
 
     if youtube_search is not None:

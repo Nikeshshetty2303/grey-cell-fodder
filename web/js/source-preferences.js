@@ -72,8 +72,8 @@ export function setDiscovery(domain, enabled) {
   savePreferences(domain);
 }
 
-export function setConcepts(domain, concepts) {
-  domains.get(domain).setup.concepts = concepts;
+export function setTopics(domain, topics) {
+  domains.get(domain).setup.topics = topics;
   savePreferences(domain);
 }
 

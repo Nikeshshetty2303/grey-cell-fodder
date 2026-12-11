@@ -18,8 +18,11 @@ Read in this order:
 
 ## Hard rules
 
-- **Phase 0 has no LLM calls, no embeddings, no clustering, no learned ranking.** Do not add
-  them early, even partially. Heuristic lane scoring and quality gates (ADR 0021) are allowed.
+- **LLM calls are allowed for judging content (ADR 0023), within these limits:** free models
+  only (OpenRouter `:free` or `openrouter/free`; the gateway refuses others), batched requests,
+  a daily request budget, every judgment cached, and the heuristics as the fallback when the
+  LLM is unavailable. Send only public content and the persona. No embeddings, clustering, or
+  learned ranking yet.
 - **Keep the app runnable at every commit.** `just check` must pass before you claim done.
 - **Do not add a dependency without asking.** Do not add a framework, bundler, or Node
   toolchain to `web/`.
@@ -53,15 +56,17 @@ There is no `make` on this machine.
 - `backend/sources/` — one file per source (`hacker_news.py`, `arxiv.py`, `substack.py`,
   `youtube.py`, `hf_papers.py`, `blogs.py`, `github.py`, `tavily.py`), plus the shared
   `_feed_parser.py`. The only code that knows a source's API.
-- `backend/pipeline/` — orchestration: `refresh.py` (fetch and candidate pool), `ranking.py`
-  (merge and dedupe), `quality.py` (gates and scoring helpers), `lanes.py` (lane allocation),
-  `youtube_discovery.py` (concept query planning).
+- `backend/pipeline/` — orchestration: `refresh.py` (fetch, evidence, judging), `ranking.py`
+  (merge and dedupe), `quality.py` (gates and scoring helpers), `lanes.py` (shortlist and lane
+  allocation), `judge.py` (LLM rubric and batching), `youtube_discovery.py` (topic queries).
+- `backend/llm/` — `gateway.py`: free OpenRouter models only, fallback, request budget.
 - `backend/storage/` — SQLite: `db.py` (connection and versioned schema), `run_history.py`,
-  `feedback.py`, `ratings.py`, `seen.py` (what was shown or acted on), `source_preferences.py`.
+  `feedback.py`, `ratings.py`, `seen.py` (what was shown or acted on), `judgments.py` (judgment
+  cache and LLM call log), `persona.py` (persona file), `source_preferences.py`.
 - `backend/model/` — Pydantic models: `content.py`, `sources.py`, `youtube_discovery.py`.
   `backend/models/` is an empty placeholder.
 - `backend/config/` — `sources.json` (provider and target defaults), `domains.json` (domain
-  profiles: lanes, quality gates, concepts, discovery queries), `ranking.yaml` (unused
+  profiles: lanes, quality gates, topics), `ranking.yaml` (unused
   placeholder; weights live per lane), and `domains.py` (loader).
 - `backend/core/` — placeholder with a docstring only. Shared HTTP, rate-limit, and URL helpers
   are not built yet.
@@ -92,7 +97,8 @@ snapshots, or raw payload tables yet. Changing the code or these rules needs app
 - `snake_case` for Python. Lowercase source keys: `hacker_news`, `arxiv`, `substack`, `youtube`
   (ADR 0020).
 - Tests never touch the network. Tests that run the pipeline must switch off every provider
-  they do not mock, including the curated ones that ship enabled. Adapter output is tested against recorded fixtures in
+  they do not mock, including the curated ones that ship enabled, and set `OPENROUTER_KEY` to
+  an empty string so the judge stays off. Adapter output is tested against recorded fixtures in
   `backend/tests/fixtures/`. httpx calls are mocked in tests; `respx` is not a dependency yet,
   so adding it needs approval.
 - Comments explain *why*, not *what*. No commented-out code, no dead branches.

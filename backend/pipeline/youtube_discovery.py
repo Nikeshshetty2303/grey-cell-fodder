@@ -5,7 +5,7 @@ from itertools import zip_longest
 import httpx
 from pydantic import ValidationError
 
-from ..config.domains import YouTubeConcept
+from ..config.domains import Topic
 from ..model.content import ContentItem
 from ..model.sources import SourceTarget, YouTubeSearchOrder
 from ..model.youtube_discovery import YouTubeCandidate, YouTubeQuery, YouTubeSearch
@@ -14,8 +14,8 @@ SEARCH_BUDGET = 3
 CANDIDATES_PER_QUERY = 15
 
 
-def plan_queries(concepts: list[YouTubeConcept], offset: int) -> list[YouTubeQuery]:
-    active = [concept for concept in concepts if concept.enabled]
+def plan_queries(topics: list[Topic], offset: int) -> list[YouTubeQuery]:
+    active = [topic for topic in topics if topic.enabled and topic.phrases]
     if not active:
         return []
     queries: dict[tuple[str, YouTubeSearchOrder], YouTubeQuery] = {}

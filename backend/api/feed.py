@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -17,10 +18,27 @@ from pydantic import (
 )
 from starlette.concurrency import run_in_threadpool
 
-from ..config.domains import DEFAULT_DOMAIN, DomainProfile, YouTubeConcepts, load_domains
+from ..config.domains import (
+    DEFAULT_DOMAIN,
+    DiscoveryConfig,
+    DomainProfile,
+    Topic,
+    Topics,
+    build_discovery,
+    load_domains,
+)
+from ..llm.gateway import (
+    Gateway,
+    configured_models,
+    daily_request_cap,
+    openrouter_key,
+    run_request_cap,
+)
 from ..model.content import ContentItem
 from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
+from ..model.usage import RunUsage
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
+from ..pipeline.judge import JudgeRun
 from ..pipeline.lanes import RankingContext
 from ..pipeline.refresh import load_sources, refresh_feed
 from ..pipeline.youtube_discovery import plan_queries
@@ -33,6 +51,8 @@ from ..sources.substack import (
 )
 from ..sources.tavily import tavily_api_key, tavily_search_enabled
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
+from ..storage.judgments import llm_requests_today, load_judgments, log_llm_calls, save_judgments
+from ..storage.persona import LEARNED, STATED, read_persona, refresh_persona, topics_text
 from ..storage.ratings import RatedItem, Rating, list_ratings, record_rating
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
 from ..storage.seen import seen_history
@@ -41,6 +61,7 @@ from ..storage.source_preferences import (
     read_preferences,
     write_preferences,
 )
+from ..storage.usage import log_api_usage
 
 router = APIRouter()
 
@@ -83,7 +104,7 @@ class ProviderSettings(BaseModel):
 class SourcePreferences(BaseModel):
     providers: dict[ManagedProvider, ProviderSettings] = Field(default_factory=dict)
     discover: bool = False
-    concepts: YouTubeConcepts | None = None
+    topics: Topics | None = None
 
 
 class SavedSourcePreferences(SourcePreferences):
@@ -206,13 +227,44 @@ def configure_sources(
     return configured
 
 
+def _topics_from_concepts(concepts: object, profile: DomainProfile | None) -> list[object] | None:
+    """Carry a reader's saved concepts into topics.
+
+    Concepts needed a search phrase, so the profile's topics without one are the old Discovery
+    topics, which were always on. They are added back unless the reader already has that name.
+    """
+    if not isinstance(concepts, list):
+        return None
+    described = {t.name.casefold(): t.description for t in profile.topics} if profile else {}
+    # Concepts had no description, so one with the profile's name borrows the profile's.
+    topics: list[object] = [
+        {"description": described.get(str(item.get("name", "")).casefold(), ""), **item}
+        if isinstance(item, dict)
+        else item
+        for item in concepts
+    ]
+    have = {str(item.get("name", "")).casefold() for item in concepts if isinstance(item, dict)}
+    if profile is not None:
+        topics += [
+            topic.model_dump()
+            for topic in profile.topics
+            if not topic.phrases and topic.name.casefold() not in have
+        ]
+    return topics
+
+
 def _saved_preferences(domain: str) -> SavedSourcePreferences:
     revision, settings = read_preferences(domain)
-    preferences = SourcePreferences.model_validate_json(settings)
+    data = json.loads(settings)
+    if "concepts" in data:
+        legacy = data.pop("concepts")
+        if "topics" not in data:
+            data["topics"] = _topics_from_concepts(legacy, load_domains().get(domain))
+    preferences = SourcePreferences.model_validate(data)
     return SavedSourcePreferences(
         providers=_selected_preferences(preferences.providers),
         discover=preferences.discover,
-        concepts=preferences.concepts,
+        topics=preferences.topics,
         revision=revision,
     )
 
@@ -244,8 +296,8 @@ def import_source_preferences(
 def update_source_preferences(
     preferences: SavedSourcePreferences, domain: str = DEFAULT_DOMAIN
 ) -> SavedSourcePreferences:
-    if "concepts" not in preferences.model_fields_set:
-        preferences.concepts = _saved_preferences(domain).concepts
+    if "topics" not in preferences.model_fields_set:
+        preferences.topics = _saved_preferences(domain).topics
     preferences.providers = _selected_preferences(preferences.providers)
     _validate_preferences(preferences)
     revision = write_preferences(
@@ -256,36 +308,59 @@ def update_source_preferences(
     return preferences.model_copy(update={"revision": revision})
 
 
-def _youtube_plan(
-    domain: str, profile: DomainProfile, sources: list[Source]
-) -> YouTubeSearch | None:
+def _effective_topics(domain: str, profile: DomainProfile) -> list[Topic]:
+    """The reader's saved topics, or the profile's own when they have never saved any."""
+    saved = _saved_preferences(domain).topics
+    return profile.topics if saved is None else saved
+
+
+def _youtube_plan(domain: str, topics: list[Topic], sources: list[Source]) -> YouTubeSearch | None:
     if not any(source.enabled and source.name == "youtube" for source in sources):
         return None
     load_dotenv()
     if not os.getenv("YOUTUBE_API_KEY", "").strip():
         return None
-    saved = _saved_preferences(domain).concepts
-    concepts = profile.youtube_concepts if saved is None else saved
-    if not any(concept.enabled for concept in concepts):
+    if not any(topic.enabled and topic.phrases for topic in topics):
         return None
-    return YouTubeSearch(plan_queries(concepts, advance_youtube_rotation(domain)))
+    return YouTubeSearch(plan_queries(topics, advance_youtube_rotation(domain)))
 
 
-def _ranking_context(domain: str, profile: DomainProfile, sources: list[Source]) -> RankingContext:
-    saved = _saved_preferences(domain).concepts
-    topics = dict(profile.discovery.topics)
-    for concept in profile.youtube_concepts if saved is None else saved:
-        if concept.enabled:
-            topics[concept.name] = [concept.name, *concept.terms]
+def _ranking_context(
+    domain: str, profile: DomainProfile, sources: list[Source], discovery: DiscoveryConfig
+) -> RankingContext:
+    # The base vocabulary names the field. The reader's topics add their own words to it.
+    words = [
+        *profile.quality.anchors,
+        *(word for terms in discovery.topics.values() for word in terms),
+    ]
+    quality = profile.quality.model_copy(update={"anchors": list(dict.fromkeys(words))})
     return RankingContext.build(
         profile.lanes,
-        profile.quality,
-        topics,
+        quality,
+        discovery.topics,
         seen_history(domain),
         {target.id: target.name for source in sources for target in source.targets},
         sum(source.display_limit or 10 for source in sources if source.enabled) or 10,
         frozenset(target.id for source in sources for target in source.targets if target.curated),
+        load_judgments(),
     )
+
+
+def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> JudgeRun | None:
+    """Refresh the persona, and set up judging when a free model is available."""
+    load_dotenv()
+    persona = refresh_persona(domain, profile.name, profile.persona, topics=topics_text(topics))
+    key = openrouter_key()
+    models = configured_models()
+    if not key or not models:
+        return None
+    budget = max(0, min(run_request_cap(), daily_request_cap() - llm_requests_today()))
+    return JudgeRun(Gateway(key, models, budget), persona)
+
+
+def _store_judging(domain: str, judge: JudgeRun) -> None:
+    save_judgments(judge.new)
+    log_llm_calls(domain, judge.gateway.calls)
 
 
 async def _collect_feed(
@@ -295,23 +370,35 @@ async def _collect_feed(
     discover: bool,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]], YouTubeSearch | None]:
     configured = configure_sources(settings or {}, profile)
+    topics = await run_in_threadpool(_effective_topics, domain, profile)
+    discovery = build_discovery(profile.name, topics, profile.arxiv_categories)
     youtube = (
-        await run_in_threadpool(_youtube_plan, domain, profile, configured) if discover else None
+        await run_in_threadpool(_youtube_plan, domain, topics, configured) if discover else None
     )
-    ranking = await run_in_threadpool(_ranking_context, domain, profile, configured)
+    ranking = await run_in_threadpool(_ranking_context, domain, profile, configured, discovery)
+    judge = await run_in_threadpool(_judge_run, domain, profile, topics)
+    usage = RunUsage()
     try:
         items, coverage = await refresh_feed(
             configured,
-            profile.discovery,
+            discovery,
             discover=discover,
             youtube_search=youtube,
             ranking=ranking,
+            judge=judge,
+            usage=usage,
         )
     except httpx.HTTPError:
         raise HTTPException(
             status_code=502,
             detail="Could not fetch content from a source.",
         ) from None
+    finally:
+        # Requests count against the free quota even when a run fails, so always record them.
+        if judge is not None:
+            await run_in_threadpool(_store_judging, domain, judge)
+        if usage.youtube_units:
+            await run_in_threadpool(log_api_usage, "youtube", usage.youtube_units)
     return items, coverage, youtube
 
 
@@ -374,6 +461,57 @@ def item_feedback(event: Feedback, domain: str = DEFAULT_DOMAIN) -> ContentItem 
         return record_feedback(domain, event)
     except LookupError as error:
         raise HTTPException(404, str(error)) from None
+
+
+class PersonaView(BaseModel):
+    stated: str
+    topics: str  # from Settings → Topics, shown here because the judge reads it with the rest
+    activity: str
+    default: str  # the profile's own text, restored when the reader clears theirs
+    updated_at: datetime
+
+
+class PersonaUpdate(BaseModel):
+    # The judge reads the first 4,500 characters of the file. The topics and the activity
+    # summary follow this text, so keep the reader's part short enough to leave them room.
+    stated: Annotated[str, StringConstraints(max_length=2000)]
+
+    @field_validator("stated")
+    @classmethod
+    def no_section_markers(cls, text: str) -> str:
+        if STATED in text or LEARNED in text:
+            raise ValueError("Leave out the section headings; they are added for you.")
+        return text
+
+
+def _persona_view(domain: str, profile: DomainProfile) -> PersonaView:
+    topics = topics_text(_effective_topics(domain, profile))
+    stated, activity, changed = read_persona(domain, profile.name, profile.persona, topics)
+    return PersonaView(
+        stated=stated,
+        topics=topics,
+        activity=activity,
+        default=profile.persona.strip(),
+        updated_at=changed,
+    )
+
+
+@router.get("/persona")
+def persona(
+    profile: Annotated[DomainProfile, Depends(domain_profile)], domain: str = DEFAULT_DOMAIN
+) -> PersonaView:
+    return _persona_view(domain, profile)
+
+
+@router.put("/persona")
+def update_persona(
+    update: PersonaUpdate,
+    profile: Annotated[DomainProfile, Depends(domain_profile)],
+    domain: str = DEFAULT_DOMAIN,
+) -> PersonaView:
+    topics = topics_text(_effective_topics(domain, profile))
+    refresh_persona(domain, profile.name, profile.persona, stated=update.stated, topics=topics)
+    return _persona_view(domain, profile)
 
 
 @router.get("/ratings", dependencies=[Depends(domain_profile)])

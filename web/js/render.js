@@ -169,13 +169,25 @@ function signals(it) {
   return parts;
 }
 
+const DEPTH = { intro: "Intro", practitioner: "Practitioner", advanced: "Advanced" };
+const FORMAT = {
+  tutorial: "Tutorial", talk: "Talk", paper: "Paper", news: "News",
+  release: "Release", opinion: "Opinion", promo: "Promo", other: null,
+};
+
 function renderItem(it, options, position) {
   const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
-  const snippet = cleanSnippet(it.snippet);
+  // A judged item shows why to read it. The raw description is mostly noise by comparison.
+  const why = it.judgment?.why;
+  const snippet = why ? "" : cleanSnippet(it.snippet);
   const meta = el("div", { class: "item-meta" },
     it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null,
     sourceBadge(it),
+    it.judgment ? el("span", { class: "tag judged", text: DEPTH[it.judgment.depth] }) : null,
+    it.judgment && FORMAT[it.judgment.format]
+      ? el("span", { class: "tag judged", text: FORMAT[it.judgment.format] }) : null,
+    it.signals?.author ? el("span", { text: it.signals.author }) : null,
     el("span", { text: providerName(it.provider) }),
     el("span", { text: timeAgo(it.published_at) }),
     ...signals(it).map((text) => el("span", { text })),
@@ -197,6 +209,7 @@ function renderItem(it, options, position) {
     el("div", { class: "item-main" },
       el("div", { class: "item-title", text: it.title }),
       meta,
+      why ? el("p", { class: "item-snippet item-judged", text: why }) : null,
       snippet ? el("p", { class: "item-snippet", text: snippet }) : null,
     ),
     it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,

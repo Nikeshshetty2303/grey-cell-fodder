@@ -6,6 +6,7 @@ from uuid import uuid4
 from pydantic import AwareDatetime, BaseModel, Field
 
 from ..model.content import ContentItem
+from ..model.judgment import RUBRIC_VERSION, Judgment
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 
@@ -37,7 +38,9 @@ def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, 
     # Keep archived display fields without the live counts or the per-run ranking output.
     version = (
         item_id,
-        item.model_dump_json(exclude={"youtube_statistics", "signals", "lane", "reasons"}),
+        item.model_dump_json(
+            exclude={"youtube_statistics", "signals", "body", "lane", "reasons", "judgment"}
+        ),
     )
     db.execute(
         "INSERT INTO feed_item_versions (item_id, content) VALUES (?, ?) ON CONFLICT DO NOTHING",
@@ -113,13 +116,16 @@ def list_runs(domain: str) -> list[SavedRun]:
     with database() as db:
         rows = db.execute(
             """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, v.content,
-                      ri.is_new, ri.lane, ri.reasons
+                      ri.is_new, ri.lane, ri.reasons, j.judgment
                FROM feed_runs r
                LEFT JOIN feed_run_items ri ON ri.run_sequence = r.sequence
                LEFT JOIN feed_item_versions v ON v.id = ri.version_id
+               LEFT JOIN feed_items i ON i.id = v.item_id
+               LEFT JOIN item_judgments j ON j.provider = i.provider
+                    AND j.external_id = i.external_id AND j.rubric_version = ?
                WHERE r.domain = ?
                ORDER BY r.sequence DESC, ri.position""",
-            (domain,),
+            (RUBRIC_VERSION, domain),
         )
         runs: dict[str, SavedRun] = {}
         for row in rows:
@@ -143,6 +149,9 @@ def list_runs(domain: str) -> list[SavedRun]:
                         is_new=bool(row["is_new"]),
                         lane=row["lane"],
                         reasons=json.loads(row["reasons"]) if row["reasons"] else [],
+                        judgment=Judgment.model_validate_json(row["judgment"])
+                        if row["judgment"]
+                        else None,
                     )
                 )
         return list(runs.values())

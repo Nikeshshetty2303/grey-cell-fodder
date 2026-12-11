@@ -29,6 +29,7 @@ def read_feed(
                 url=entry.link,
                 published_at=datetime(year, month, day, hour, minute, second, tzinfo=UTC),
                 snippet=entry.get("summary"),
+                body=(entry.get("content") or [{}])[0].get("value") or None,
             )
         )
 

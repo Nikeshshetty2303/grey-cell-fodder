@@ -7,13 +7,15 @@ import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderLaneFeed, renderLaneTabs, laneGroups, coverageNotes, renderSavedFeed,
   updateSaveButton, retrievalDetails,
-} from "./render.js?v=sources";
+} from "./render.js?v=judge";
 import { providerName, runTime, plural } from "./format.js?v=sources";
 import { showSources, sourceSettings } from "./sources.js?v=sources";
-import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=youtube-concepts";
-import { showConcepts } from "./concepts.js?v=concept-search-order";
+import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=topics";
+import { showTopics } from "./topics.js?v=topics";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 import { loadRatings, ratingFor, sendRating } from "./ratings.js?v=lanes";
+import { showUsage, loadBudgetCards, budgetWarning } from "./usage.js?v=persona";
+import { setupPersona } from "./persona.js?v=persona";
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -29,7 +31,6 @@ const ui = {
   discovery: $("discover"), domain: $("domain-select"),
   settings: $("view-settings"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
-  discoveryProfile: $("discovery-profile"),
   laneTabs: $("lane-tabs"), details: $("feed-details"), detailFilters: $("detail-filters"),
   coverageNotes: $("coverage-notes"), hint: $("rating-hint"), hintDismiss: $("hint-dismiss"),
 };
@@ -65,6 +66,18 @@ function setMainState(s) { ui.main.dataset.state = s; }
 const HINT_KEY = "gcf:hint-ratings";
 function hintDismissed() {
   try { return localStorage.getItem(HINT_KEY) === "1"; } catch { return false; }
+}
+
+// Free services have daily limits. Say so up front rather than let items quietly go unjudged.
+async function paintBudgetNote(refresh = false) {
+  if (demoMode) return;
+  try {
+    const message = budgetWarning(await loadBudgetCards(refresh));
+    $("budget-text").textContent = message ?? "";
+    $("budget-note").hidden = !message;
+  } catch {
+    $("budget-note").hidden = true;
+  }
 }
 
 function paintEmptyState() {
@@ -328,6 +341,7 @@ async function run() {
     ui.domain.disabled = !Object.keys(domains).length;
     ui.runLabel.textContent = "Run";
     paintEmptyState();
+    paintBudgetNote(true);
   }
 }
 
@@ -395,34 +409,11 @@ async function changeDomain(domain) {
   }
 }
 
-function paintDiscoveryProfile() {
-  const config = domains[state.domain]?.discovery;
-  $("substack-discovery-note").textContent = config?.queries.substack
-    ? "Discover searches recent public Substack posts. Manage publications you follow in Sources & limits."
-    : "Substack uses the publications you select in Sources & limits. Public search is unavailable.";
-  ui.discoveryProfile.replaceChildren();
-  const summary = document.createElement("p");
-  summary.className = "sources-note";
-  summary.textContent = config
-    ? "Discoveries share each provider’s item limit with saved targets."
-    : "The domain profile is unavailable.";
-  ui.discoveryProfile.append(summary);
-  if (!config) return;
-
-  const details = document.createElement("dl");
-  details.className = "settings-details";
-  const addDetail = (label, value) => {
-    const title = document.createElement("dt");
-    const description = document.createElement("dd");
-    title.textContent = label;
-    description.textContent = value;
-    details.append(title, description);
-  };
-  for (const [topic, terms] of Object.entries(config.topics)) addDetail(topic, terms.join(", "));
-  for (const [provider, searches] of Object.entries(config.queries)) {
-    for (const [label, query] of Object.entries(searches)) addDetail(`${providerName(provider)} · ${label}`, query);
-  }
-  ui.discoveryProfile.append(details);
+function paintTopicsNote() {
+  // Public Substack search only exists when the server has a Tavily key and the flag on.
+  $("substack-discovery-note").textContent = domains[state.domain]?.discovery.queries.substack
+    ? "Discover also searches recent public Substack posts. Manage publications you follow in Sources & limits."
+    : "Public Substack search is off. Substack uses only the publications you follow in Sources & limits.";
 }
 
 function paintSettings() {
@@ -431,10 +422,14 @@ function paintSettings() {
   const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
   const active = section.getAttribute("aria-controls");
   if (active === "settings-sources") showSources(
-    state.domain, profile?.discovery.queries, profile?.youtube_concepts,
+    state.domain, profile?.discovery.queries, profile?.topics,
   );
-  if (active === "settings-concepts") showConcepts(state.domain, profile?.youtube_concepts);
-  if (active === "settings-discovery") paintDiscoveryProfile();
+  if (active === "settings-topics") {
+    paintTopicsNote();
+    showTopics(state.domain, profile?.topics);
+  }
+  if (active === "settings-usage") showUsage($("usage-cards"), $("usage-status"));
+  if (active === "settings-persona") showPersona();
 }
 
 function navigate(focusHeading = false) {
@@ -481,7 +476,13 @@ for (const button of settingsSections) {
     paintSettings();
   });
 }
+const showPersona = setupPersona(() => state.domain);
 ui.run.addEventListener("click", run);
+$("usage-refresh").addEventListener("click", () => showUsage($("usage-cards"), $("usage-status"), true));
+$("budget-link").addEventListener("click", () => {
+  location.hash = "settings";
+  settingsSections.find((button) => button.getAttribute("aria-controls") === "settings-usage").click();
+});
 ui.hintDismiss.addEventListener("click", () => {
   try { localStorage.setItem(HINT_KEY, "1"); } catch { /* the hint just returns next visit */ }
   ui.hint.hidden = true;
@@ -537,3 +538,4 @@ async function initializeDomain() {
 
 navigate();
 initializeDomain();
+paintBudgetNote();

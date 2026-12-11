@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=sources">
+  <link rel="stylesheet" href="styles.css?v=topics">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -91,6 +91,10 @@
           <span>Mark items <strong>Useful</strong> or <strong>Skip</strong>. Your choices keep repeats out and will teach the ranking.</span>
           <button class="text-btn" id="hint-dismiss" type="button">Got it</button>
         </p>
+        <p class="hint hint-warn" id="budget-note" role="status" hidden>
+          <span id="budget-text"></span>
+          <button class="text-btn" id="budget-link" type="button">See usage</button>
+        </p>
         <nav class="lane-tabs" id="lane-tabs" aria-label="Lanes" hidden></nav>
         <nav class="filters" id="filters" aria-label="Filter by source" hidden></nav>
         <div id="buckets" class="buckets" aria-label="Feed results"></div>
@@ -125,8 +129,9 @@
         </div>
         <nav class="settings-sections" aria-label="Settings sections">
             <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources &amp; limits</button>
-            <button type="button" class="chip" aria-controls="settings-concepts" aria-pressed="false">Concepts</button>
-            <button type="button" class="chip" aria-controls="settings-discovery" aria-pressed="false">Discovery</button>
+            <button type="button" class="chip" aria-controls="settings-topics" aria-pressed="false">Topics</button>
+            <button type="button" class="chip" aria-controls="settings-persona" aria-pressed="false">Persona</button>
+            <button type="button" class="chip" aria-controls="settings-usage" aria-pressed="false">Usage</button>
             <button type="button" class="chip" aria-controls="settings-storage" aria-pressed="false">Storage</button>
           </nav>
           <section id="settings-sources" aria-label="Sources and limits">
@@ -134,19 +139,33 @@
             <p id="sources-status" role="status"></p>
             <div class="source-cards" id="source-cards"></div>
           </section>
-          <section id="settings-concepts" aria-label="Concepts" hidden>
-            <p class="sources-note">YouTube Discover rotates through the search phrases in your active concepts.</p>
-            <button type="button" class="sources-button" id="concept-add" disabled>Add concept</button>
-            <p id="concept-status" class="sources-note" role="status"></p>
-            <dialog id="concept-editor" aria-labelledby="concept-editor-title">
-              <form class="source-form concept-form" id="concept-form">
-                <h2 id="concept-editor-title"></h2>
-                <label>Concept name <input name="name" required maxlength="80" autofocus></label>
+          <section id="settings-topics" aria-label="Topics" hidden>
+            <p class="sources-note">Your interests, in one place. Discover searches YouTube, Hacker News, arXiv, and public Substack posts for them, and the keyword checks and the judge use them too. How you like things (level, formats, dislikes) belongs in Persona.</p>
+            <label class="discovery-toggle">
+              <input id="settings-discover" class="source-switch" type="checkbox" role="switch" disabled>
+              Discover new items for these topics
+            </label>
+            <p id="substack-discovery-note" class="sources-note"></p>
+            <button type="button" class="sources-button" id="topic-add" disabled>Add topic</button>
+            <p id="topic-status" class="sources-note" role="status"></p>
+            <dialog id="topic-editor" aria-labelledby="topic-editor-title">
+              <form class="source-form concept-form" id="topic-form">
+                <h2 id="topic-editor-title"></h2>
+                <label>Topic name <input name="name" required maxlength="80" autofocus></label>
+                <label>What it covers <span class="sources-note">(one line, shown to the judge)</span>
+                  <input name="description" maxlength="160" placeholder="e.g. How agents get the right information into the model’s context">
+                </label>
                 <fieldset>
-                  <legend>YouTube search phrases</legend>
-                  <p class="sources-note">Add at least one phrase that YouTube Discover can search.</p>
-                  <div id="concept-phrases" class="concept-inputs"></div>
-                  <button type="button" class="text-btn" id="concept-add-phrase">Add search phrase</button>
+                  <legend>Related terms <span>(optional)</span></legend>
+                  <p class="sources-note">Short words and phrases. They are searched on Hacker News and arXiv, and they count as keywords for this topic.</p>
+                  <div id="topic-terms" class="concept-inputs"></div>
+                  <button type="button" class="text-btn" id="topic-add-term">Add related term</button>
+                </fieldset>
+                <fieldset>
+                  <legend>YouTube search phrases <span>(optional)</span></legend>
+                  <p class="sources-note">Natural-language searches. A topic with none is not searched on YouTube.</p>
+                  <div id="topic-phrases" class="concept-inputs"></div>
+                  <button type="button" class="text-btn" id="topic-add-phrase">Add search phrase</button>
                 </fieldset>
                 <label>YouTube search order
                   <select name="search_order">
@@ -154,29 +173,43 @@
                     <option value="viewCount">Most viewed</option>
                   </select>
                 </label>
-                <fieldset>
-                  <legend>Related terms <span>(optional)</span></legend>
-                  <div id="concept-terms" class="concept-inputs"></div>
-                  <button type="button" class="text-btn" id="concept-add-term">Add related term</button>
-                </fieldset>
-                <p id="concept-form-status" class="sources-note" role="status"></p>
+                <label>arXiv query <span class="sources-note">(optional, replaces the one built from the terms)</span>
+                  <input name="arxiv_query" maxlength="300" placeholder="e.g. abs:&quot;context window&quot; AND abs:agents">
+                </label>
+                <p id="topic-form-status" class="sources-note" role="status"></p>
                 <div class="concept-form-actions">
-                  <button type="button" class="sources-button" id="concept-cancel">Cancel</button>
-                  <button type="submit" class="sources-button concept-save">Save concept</button>
+                  <button type="button" class="sources-button" id="topic-cancel">Cancel</button>
+                  <button type="submit" class="sources-button concept-save">Save topic</button>
                 </div>
               </form>
             </dialog>
-            <ul id="concept-list" class="source-cards concept-list"></ul>
+            <ul id="topic-list" class="source-cards concept-list"></ul>
           </section>
-          <section id="settings-discovery" aria-label="Discovery" hidden>
-            <p class="sources-note">Discover searches beyond your saved targets using this domain’s profile.</p>
-            <label class="discovery-toggle">
-              <input id="settings-discover" class="source-switch" type="checkbox" role="switch" disabled>
-              Enable discovery for this domain
-            </label>
-            <div id="discovery-profile"></div>
-            <p class="sources-note">YouTube uses your active Concepts when Discover is on.</p>
-            <p id="substack-discovery-note" class="sources-note"></p>
+          <section id="settings-persona" aria-label="Persona" hidden>
+            <p class="sources-note">The judge reads this before rating each new item. Write how you like things in your own words: level, formats, what you dislike, who you trust. Your topics and your ratings are added below it automatically.</p>
+            <h2 class="settings-subhead">What I want</h2>
+            <textarea id="persona-text" class="persona-text" rows="12" aria-label="What I want" spellcheck="true"></textarea>
+            <div class="persona-actions">
+              <button type="button" class="sources-button" id="persona-save" disabled>Save</button>
+              <button type="button" class="text-btn" id="persona-reset">Restore default</button>
+              <span id="persona-count" class="sources-note"></span>
+            </div>
+            <p id="persona-status" class="sources-note" role="status"></p>
+            <h2 class="settings-subhead">Topics I follow</h2>
+            <p class="sources-note">From <a href="#settings" id="persona-topics-link">Settings → Topics</a>. Not editable here.</p>
+            <pre id="persona-topics" class="persona-activity"></pre>
+            <h2 class="settings-subhead">What my activity shows</h2>
+            <p class="sources-note">Rebuilt from your ratings, opens, and saves on every run. Not editable.</p>
+            <pre id="persona-activity" class="persona-activity"></pre>
+            <p id="persona-updated" class="sources-note"></p>
+          </section>
+          <section id="settings-usage" aria-label="Usage" hidden>
+            <div class="usage-head">
+              <p class="sources-note">What each service allows, how much is used, and when it resets.</p>
+              <button type="button" class="sources-button" id="usage-refresh">Refresh</button>
+            </div>
+            <p id="usage-status" class="sources-note" role="status"></p>
+            <div id="usage-cards" class="usage-cards"></div>
           </section>
           <section id="settings-storage" aria-label="Storage" hidden>
             <dl class="settings-details">
@@ -184,6 +217,10 @@
               <dd>Read marks, theme, and older browser-only runs are available in this browser. Session targets last until you reload.</dd>
               <dt>Database</dt>
               <dd>Run history, saved items, feedback, and source settings are stored in SQLite for each domain.</dd>
+              <dt>Persona</dt>
+              <dd>Your preferences live in <code>backend/data/persona/&lt;domain&gt;.md</code>. Edit them under Settings → Persona, or in the file.</dd>
+              <dt>Judging</dt>
+              <dd>Free OpenRouter models read the likeliest items: up to 6 requests a run and 40 a day. Each item is judged once and the result is kept.</dd>
             </dl>
           </section>
       </section>
@@ -230,7 +267,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=sources"></script>
+  <script type="module" src="js/app.js?v=topics"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

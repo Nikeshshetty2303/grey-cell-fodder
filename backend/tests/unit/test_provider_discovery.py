@@ -22,7 +22,7 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
 
         def respond(request: httpx.Request) -> httpx.Response:
             self.assertEqual(request.url.path, "/youtube/v3/videos")
-            self.assertEqual(request.url.params["part"], "statistics,contentDetails")
+            self.assertEqual(request.url.params["part"], "snippet,statistics,contentDetails")
             batch = request.url.params["id"].split(",")
             requested.append(batch)
             if len(requested) == 2:
@@ -35,6 +35,7 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
                             "id": "0",
                             "statistics": {"viewCount": "123", "likeCount": "0"},
                             "contentDetails": {"duration": "PT1H2M3S"},
+                            "snippet": {"channelId": "c1", "channelTitle": "Chan"},
                         }
                     ]
                 },
@@ -51,6 +52,8 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
             {
                 "statistics": {"view_count": 123, "like_count": 0, "comment_count": None},
                 "duration_seconds": 3723,
+                "channel_id": "c1",
+                "channel_title": "Chan",
             },
         )
 
@@ -157,7 +160,11 @@ class SubstackDiscoveryTest(TestCase):
         env = {"TAVILY_SEARCH_ENABLED": "false", "TAVILY_API_KEY": "mock-token"}
         with (
             TemporaryDirectory() as tmp,
-            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            # An empty key keeps the judge, and its network calls, out of this test.
+            patch.dict(
+                "os.environ",
+                {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3"), "OPENROUTER_KEY": ""},
+            ),
             TestClient(app) as client,
             patch.dict(FETCHERS, {"substack": fetch}),
             patch("backend.pipeline.refresh.search_substack", search),
@@ -181,7 +188,7 @@ class SubstackDiscoveryTest(TestCase):
                 self.assertEqual(len(on.json()), 2)
                 self.assertEqual(
                     {item["title"]: item["discovery_topic"] for item in on.json()},
-                    {"Saved": None, "Model evaluation": "Model evaluation"},
+                    {"Saved": None, "Model evaluation": "Model Evaluation"},
                 )
                 self.assertEqual(calls, ["https://saved.substack.com/feed"])
                 search.assert_awaited_once()

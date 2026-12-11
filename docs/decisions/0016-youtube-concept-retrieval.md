@@ -1,5 +1,7 @@
 # 0016 — Retrieve YouTube candidates from domain concepts
 
+**Status:** accepted; the Concepts list became Topics in ADR 0025 (a topic's phrases drive YouTube).
+
 Domains provide default concepts in `backend/config/domains.json`. Users can
 edit the list in Settings → Concepts. Saved preferences replace the default list
 for that domain, including an explicitly empty list. Concepts contain a name,

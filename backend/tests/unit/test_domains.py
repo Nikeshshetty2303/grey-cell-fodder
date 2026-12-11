@@ -23,9 +23,12 @@ class DomainProfileTest(TestCase):
         for name in ("hf_papers", "blogs", "github"):
             self.assertTrue(sources[name].targets)
             self.assertTrue(all(target.curated for target in sources[name].targets))
-        self.assertIn("LLM", profile.discovery.queries["hacker_news"].values())
-        self.assertIn("cat:cs.AI OR cat:cs.LG", profile.discovery.queries["arxiv"].values())
-        self.assertIn("AI agents", profile.discovery.topics)
+        hacker_news = [(q.topic, q.query) for q in profile.discovery.queries["hacker_news"]]
+        self.assertIn(("Harness Engineering", "agent harness"), hacker_news)
+        arxiv = profile.discovery.queries["arxiv"][0].query
+        self.assertIn("(cat:cs.AI OR cat:cs.CL OR cat:cs.LG)", arxiv)
+        self.assertIn('abs:"agent harness"', arxiv)
+        self.assertIn("AI Agents", profile.discovery.topics)
 
     def test_default_quality_gates_drop_headlines_written_for_clicks_but_keep_real_titles(
         self,

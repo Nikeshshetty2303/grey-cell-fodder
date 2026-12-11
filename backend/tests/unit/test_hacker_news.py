@@ -50,11 +50,5 @@ class HackerNewsTest(IsolatedAsyncioTestCase):
         self.assertNotIn("points", requests[1].url.params["numericFilters"])
 
         self.assertEqual([item.title for item in items], ["Evaluating agents"])
-        self.assertEqual(
-            items[0].signals.model_dump() if items[0].signals else None,
-            {
-                "points": 412,
-                "comments": 88,
-                "duration_seconds": None,
-            },
-        )
+        signals = items[0].signals
+        self.assertEqual((signals.points, signals.comments) if signals else None, (412, 88))

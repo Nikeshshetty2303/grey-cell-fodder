@@ -100,6 +100,37 @@ MIGRATIONS = (
         )""",
         "CREATE INDEX feed_ratings_by_version ON feed_ratings (version_id)",
     ),
+    (
+        """CREATE TABLE item_judgments (
+            provider TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            rubric_version TEXT NOT NULL,
+            judgment TEXT NOT NULL,
+            judged_at TEXT NOT NULL,
+            PRIMARY KEY (provider, external_id, rubric_version)
+        )""",
+        """CREATE TABLE llm_calls (
+            id INTEGER PRIMARY KEY,
+            at TEXT NOT NULL,
+            domain TEXT NOT NULL,
+            model TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            ok INTEGER NOT NULL,
+            prompt_tokens INTEGER NOT NULL,
+            completion_tokens INTEGER NOT NULL,
+            error TEXT
+        )""",
+        "CREATE INDEX llm_calls_by_at ON llm_calls (at)",
+    ),
+    (
+        """CREATE TABLE api_usage (
+            id INTEGER PRIMARY KEY,
+            at TEXT NOT NULL,
+            service TEXT NOT NULL,
+            units INTEGER NOT NULL
+        )""",
+        "CREATE INDEX api_usage_by_service ON api_usage (service, at)",
+    ),
 )
 
 

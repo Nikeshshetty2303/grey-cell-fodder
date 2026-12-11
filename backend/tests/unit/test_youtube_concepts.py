@@ -9,7 +9,7 @@ import httpx
 from fastapi.testclient import TestClient
 from pydantic import HttpUrl
 
-from backend.config.domains import YouTubeConcept
+from backend.config.domains import Topic
 from backend.main import app
 from backend.model.content import ContentItem, VideoDetails, YouTubeStatistics
 from backend.model.sources import SourceTarget
@@ -18,13 +18,13 @@ from backend.pipeline.refresh import FETCHERS
 from backend.pipeline.youtube_discovery import plan_queries
 
 
-class YouTubeConceptTest(TestCase):
+class TopicTest(TestCase):
     def test_queries_rotate_and_identical_phrases_keep_both_concepts(self) -> None:
         concepts = [
-            YouTubeConcept(name="Evaluation", phrases=["eval walkthrough", "LLM testing"]),
-            YouTubeConcept(name="Agents", phrases=["agent tools", " Eval   Walkthrough "]),
-            YouTubeConcept(name="Inference", phrases=["vLLM profiling"]),
-            YouTubeConcept(name="Disabled", phrases=["ignore this"], enabled=False),
+            Topic(name="Evaluation", phrases=["eval walkthrough", "LLM testing"]),
+            Topic(name="Agents", phrases=["agent tools", " Eval   Walkthrough "]),
+            Topic(name="Inference", phrases=["vLLM profiling"]),
+            Topic(name="Disabled", phrases=["ignore this"], enabled=False),
         ]
         first = plan_queries(concepts, 0)
         self.assertEqual(
@@ -35,8 +35,8 @@ class YouTubeConceptTest(TestCase):
 
     def test_same_phrase_can_use_both_orders_and_legacy_queries_keep_their_order(self) -> None:
         concepts = [
-            YouTubeConcept(name="A", phrases=["model release"]),
-            YouTubeConcept(name="B", phrases=["Model Release"], search_order="viewCount"),
+            Topic(name="A", phrases=["model release"]),
+            Topic(name="B", phrases=["Model Release"], search_order="viewCount"),
         ]
         queries = plan_queries(concepts, 0)
         self.assertEqual(
@@ -93,7 +93,12 @@ class YouTubeConceptTest(TestCase):
         with (
             TemporaryDirectory() as tmp,
             patch.dict(
-                "os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.db"), "YOUTUBE_API_KEY": "test"}
+                "os.environ",
+                {
+                    "GCF_DB_PATH": str(Path(tmp) / "feed.db"),
+                    "YOUTUBE_API_KEY": "test",
+                    "OPENROUTER_KEY": "",
+                },
             ),
             patch.dict(FETCHERS, {"youtube": fetch}),
             patch(
@@ -108,10 +113,10 @@ class YouTubeConceptTest(TestCase):
             patch("backend.api.feed.seen_history", return_value={}),
             TestClient(app) as client,
         ):
-            saved = client.put("/api/feed/preferences", json={"revision": 0, "concepts": concepts})
+            saved = client.put("/api/feed/preferences", json={"revision": 0, "topics": concepts})
             self.assertEqual(saved.status_code, 200, saved.text)
             updated = client.put("/api/feed/preferences", json={"revision": 1, "discover": True})
-            self.assertEqual(updated.json()["concepts"], saved.json()["concepts"])
+            self.assertEqual(updated.json()["topics"], saved.json()["topics"])
             response = client.post("/api/feed/runs?discover=true", json=settings)
             self.assertEqual(response.status_code, 200, response.text)
             run = response.json()
@@ -166,7 +171,7 @@ class YouTubeConceptTest(TestCase):
             client.post("/api/feed/runs?discover=true", json=settings)
             self.assertEqual(searches, ["inference", "offline", "implementation"])
 
-            client.put("/api/feed/preferences", json={"revision": 2, "concepts": []})
+            client.put("/api/feed/preferences", json={"revision": 2, "topics": []})
             searches.clear()
             off = client.post("/api/feed/runs?discover=true", json=settings)
             self.assertIsNone(off.json()["youtube_discovery"])

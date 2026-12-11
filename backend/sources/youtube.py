@@ -6,11 +6,13 @@ from typing import Any
 
 import httpx
 from pydantic import HttpUrl, ValidationError
+from youtube_transcript_api import YouTubeTranscriptApi
 
 from ..model.content import ContentItem, VideoDetails, YouTubeStatistics
 from ..model.sources import SourceTarget
 
 API_URL = "https://www.googleapis.com/youtube/v3"
+DAILY_QUOTA = 10_000  # units per project per Pacific day, unless Google raised it
 logger = logging.getLogger(__name__)
 _DURATION = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
@@ -33,7 +35,7 @@ async def fetch_youtube_details(
             response = await client.get(
                 f"{API_URL}/videos",
                 params={
-                    "part": "statistics,contentDetails",
+                    "part": "snippet,statistics,contentDetails",
                     "id": ",".join(video_ids[offset : offset + 50]),
                     "key": api_key,
                 },
@@ -51,6 +53,8 @@ async def fetch_youtube_details(
                 continue
             counts = entry.get("statistics")
             content = entry.get("contentDetails")
+            raw_snippet = entry.get("snippet")
+            snippet: dict[str, Any] = raw_snippet if isinstance(raw_snippet, dict) else {}
             try:
                 details[entry["id"]] = VideoDetails(
                     statistics=YouTubeStatistics(
@@ -63,10 +67,56 @@ async def fetch_youtube_details(
                     duration_seconds=parse_duration(
                         content.get("duration") if isinstance(content, dict) else None
                     ),
+                    channel_id=snippet.get("channelId"),
+                    channel_title=snippet.get("channelTitle"),
                 )
             except ValidationError:
                 logger.warning("Could not read details for a YouTube video.")
     return details
+
+
+async def fetch_channel_subscribers(
+    channel_ids: list[str], client: httpx.AsyncClient, api_key: str
+) -> dict[str, int]:
+    """Subscriber counts, as a rough sign of a channel's standing. Hidden counts are skipped."""
+    subscribers: dict[str, int] = {}
+    unique = list(dict.fromkeys(channel_ids))
+    for offset in range(0, len(unique), 50):
+        try:
+            response = await client.get(
+                f"{API_URL}/channels",
+                params={
+                    "part": "statistics",
+                    "id": ",".join(unique[offset : offset + 50]),
+                    "key": api_key,
+                },
+            )
+            response.raise_for_status()
+            entries = response.json()["items"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            logger.warning("Could not retrieve a batch of YouTube channel statistics.")
+            continue
+        for entry in entries if isinstance(entries, list) else []:
+            counts = entry.get("statistics") if isinstance(entry, dict) else None
+            if not isinstance(counts, dict) or counts.get("hiddenSubscriberCount"):
+                continue
+            try:
+                subscribers[entry["id"]] = int(counts["subscriberCount"])
+            except (KeyError, TypeError, ValueError):
+                continue
+    return subscribers
+
+
+def fetch_transcript(video_id: str, max_chars: int) -> str | None:
+    """The start of an English transcript, or None. Blocking: run it in a worker thread."""
+    try:
+        snippets = YouTubeTranscriptApi().fetch(video_id, languages=["en", "en-US", "en-GB"])
+    # The library is unofficial and raises many error types when YouTube changes or refuses.
+    except Exception:
+        logger.info("No transcript for %s.", video_id)
+        return None
+    text = " ".join(snippet.text for snippet in snippets)
+    return " ".join(text.split())[:max_chars] or None
 
 
 def _video_item(video_id: str, published_at: str, snippet: dict[str, Any]) -> ContentItem:

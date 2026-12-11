@@ -1,5 +1,5 @@
 import { providerName } from "./format.js?v=sources";
-import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=youtube-concepts";
+import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=topics";
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
@@ -359,7 +359,7 @@ function renderCard(source, domain, hasDiscovery) {
   return card;
 }
 
-export async function showSources(domain, queries = {}, defaultConcepts = []) {
+export async function showSources(domain, queries = {}, defaultTopics = []) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
   sourceCards.replaceChildren();
@@ -373,10 +373,11 @@ export async function showSources(domain, queries = {}, defaultConcepts = []) {
       catalogs.set(domain, sources);
     }
     if (displayedDomain !== domain) return;
+    const active = (setup.topics ?? defaultTopics).filter((topic) => topic.enabled);
     sourceCards.replaceChildren(...catalogs.get(domain).map((source) => renderCard(
       source, domain, source.name === "youtube"
-        ? (setup.concepts ?? defaultConcepts).some((concept) => concept.enabled)
-        : Object.keys(queries[source.name] ?? {}).length > 0,
+        ? active.some((topic) => topic.phrases.length > 0)
+        : active.length > 0 && Object.keys(queries[source.name] ?? {}).length > 0,
     )));
     sourceStatus.textContent = "";
   } catch {

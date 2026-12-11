@@ -1,6 +1,7 @@
 {
   "ai-engineering": {
     "name": "AI Engineering",
+    "persona": "I am an AI engineer who wants to keep learning the field at a practitioner level: working knowledge, real examples, and code. Not beginner explainers, and not academic papers with no practical angle.\n\nI read for four things: what's new (releases, launches, what changed this week), concepts explained well, research with a practical angle, and practitioner articles (how-tos, case studies, architecture write-ups).\n\nI like material that is concrete: techniques, data, code, and honest tradeoffs. I dislike clickbait and hype, vendor marketing and customer stories, enterprise sales talks, items that merely mention AI or agents, and repeats.\n\nSources I trust: Andrej Karpathy, Dwarkesh Patel, AI Engineer, Sebastian Raschka (Ahead of AI), Nathan Lambert, and Cameron Wolfe.",
     "targets": {
       "hf_papers": ["hf-daily"],
       "blogs": ["openai-news", "deepmind-blog", "google-research", "nvidia-dev", "hf-blog", "simon-willison", "lilian-weng"],
@@ -36,7 +37,8 @@
       "min_hn_points": 20,
       "min_video_seconds": 60,
       "min_video_views": 500,
-      "max_repeat_views": 3
+      "max_repeat_views": 3,
+      "depth_penalty": { "intro": 0.4 }
     },
     "lanes": [
       {
@@ -53,7 +55,7 @@
           "release", "released", "launch", "launches", "announcing", "announces", "introducing",
           "new model", "open weights", "open weight", "model card", "benchmark results"
         ],
-        "weights": { "relevance": 0.6, "freshness": 1.0, "trust": 0.3, "engagement": 0.8, "cue": 0.5 }
+        "weights": { "relevance": 0.6, "freshness": 1.0, "trust": 0.3, "engagement": 0.8, "cue": 0.5, "quality": 1.0 }
       },
       {
         "id": "learn",
@@ -72,7 +74,7 @@
           "introduction", "intro", "fundamentals", "build", "building", "deep dive", "hands on",
           "practical", "crash course"
         ],
-        "weights": { "relevance": 1.0, "freshness": 0.15, "trust": 0.5, "engagement": 0.3, "cue": 0.8 }
+        "weights": { "relevance": 1.0, "freshness": 0.15, "trust": 0.5, "engagement": 0.3, "cue": 0.8, "quality": 1.5 }
       },
       {
         "id": "research",
@@ -89,7 +91,7 @@
           "open source", "framework", "library", "production", "deployment", "serving",
           "empirical", "scaling", "benchmark", "evaluation"
         ],
-        "weights": { "relevance": 1.0, "freshness": 0.4, "trust": 0.2, "engagement": 0.5, "cue": 0.4 }
+        "weights": { "relevance": 1.0, "freshness": 0.4, "trust": 0.2, "engagement": 0.5, "cue": 0.4, "quality": 1.2 }
       },
       {
         "id": "read",
@@ -103,47 +105,44 @@
         "followed_share": 50,
         "min_relevance": 0.25,
         "cues": ["architecture", "lessons", "case study", "postmortem", "design", "patterns"],
-        "weights": { "relevance": 0.8, "freshness": 0.5, "trust": 0.8, "engagement": 0.6, "cue": 0.2 }
+        "weights": { "relevance": 0.8, "freshness": 0.5, "trust": 0.8, "engagement": 0.6, "cue": 0.2, "quality": 1.5 }
       }
     ],
-    "youtube_concepts": [
+    "arxiv_categories": ["cs.AI", "cs.CL", "cs.LG"],
+    "topics": [
       {
         "name": "Context Engineering",
+        "description": "How agents get the right information into the model's context: memory, compaction, retrieval.",
         "phrases": ["context engineering for AI agents", "context lakes and context management for LLMs"],
         "terms": ["context lake", "context management", "context assembly", "context window", "context compaction", "agent memory", "context retrieval"]
       },
       {
         "name": "Harness Engineering",
+        "description": "The scaffolding around coding agents: tools, sandboxes, feedback loops, and evals.",
         "phrases": ["harness engineering for AI agents", "coding agent harness architecture walkthrough"],
         "terms": ["agent harness", "coding agent harness", "tool orchestration", "execution sandbox", "feedback loops", "agent evaluation"]
       },
       {
         "name": "LLM Releases",
+        "description": "New model launches and open-weight releases, and what they can do.",
         "phrases": ["new open-weight language model release and evaluation"],
         "terms": ["model release", "model launch", "model card", "open-weight model", "release notes", "benchmark results"]
-      }
-    ],
-    "discovery": {
-      "topics": {
-        "Model evaluation": ["model evaluation", "llm evaluation", "evals", "benchmark", "benchmarks"],
-        "AI agents": ["ai agents", "llm agents", "agentic", "tool calling", "tool use"],
-        "Model inference": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
       },
-      "queries": {
-        "substack": {
-          "AI engineering": "LLM evaluation, AI agents, and model inference"
-        },
-        "hacker_news": {
-          "AI engineering": "LLM",
-          "Model evaluation": "LLM evaluation",
-          "AI agents": "AI agents",
-          "Model inference": "LLM inference"
-        },
-        "arxiv": {
-          "AI and ML papers": "cat:cs.AI OR cat:cs.LG",
-          "Language models": "cat:cs.CL AND (abs:evaluation OR abs:agent OR abs:inference)"
-        }
+      {
+        "name": "Model Evaluation",
+        "description": "Evals and benchmarks: how to tell whether an LLM system actually works.",
+        "terms": ["llm evaluation", "model evaluation", "evals", "benchmark", "benchmarks"]
+      },
+      {
+        "name": "AI Agents",
+        "description": "Building agents: tool use, planning, and making them reliable.",
+        "terms": ["ai agents", "llm agents", "agentic", "tool calling", "tool use"]
+      },
+      {
+        "name": "Model Inference",
+        "description": "Serving models fast and cheaply: quantization, KV cache, batching.",
+        "terms": ["llm inference", "model inference", "inference serving", "quantization", "kv cache"]
       }
-    }
+    ]
   }
 }
