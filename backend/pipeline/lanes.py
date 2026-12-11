@@ -68,7 +68,8 @@ class _Entry:
     noise: float
     repeat: float
     curated: bool = False
-    engagement: float = 0.5
+    # Percentile within the provider, by basis. A missing signal is neutral.
+    engagement: dict[str, float] = field(default_factory=dict)
     scores: dict[str, float] = field(default_factory=dict)
 
 
@@ -122,26 +123,38 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
     return _Entry(candidate, followed, relevance, matched, noise, repeat, curated)
 
 
-def _raw_engagement(item: ContentItem, now: datetime) -> float | None:
+def _raw_engagement(item: ContentItem, now: datetime) -> tuple[float, float, float | None] | None:
+    """Per-day rate, total, and like ratio, from points or YouTube stats."""
     if item.signals and item.signals.points is not None:
-        return float(item.signals.points)
-    views = item.youtube_statistics.view_count if item.youtube_statistics else None
-    if views is None:
+        points = float(item.signals.points)
+        return points, points, None
+    stats = item.youtube_statistics
+    views = stats.view_count if stats else None
+    if stats is None or views is None:
         return None
-    # Views per day, so a week-old hit and a year-old classic are not compared on totals.
-    return views / max(1.0, (now - item.published_at).total_seconds() / 86_400)
+    # A like ratio from a handful of views says nothing, so it needs some audience.
+    ratio = stats.like_count / views if stats.like_count is not None and views >= 1000 else None
+    days = max(1.0, (now - item.published_at).total_seconds() / 86_400)
+    return views / days, float(views), ratio
 
 
 def _apply_engagement(entries: list[_Entry], now: datetime) -> None:
     """Percentiles are taken within a provider, because points and views are not comparable."""
-    by_provider: dict[str, dict[int, float]] = {}
+    by_provider: dict[str, dict[int, tuple[float, float, float | None]]] = {}
     for index, entry in enumerate(entries):
         raw = _raw_engagement(entry.candidate.item, now)
         if raw is not None:
             by_provider.setdefault(entry.candidate.item.provider, {})[index] = raw
     for raws in by_provider.values():
-        for index, percentile in percentiles(raws).items():
-            entries[index].engagement = percentile
+        rate = percentiles({index: raw[0] for index, raw in raws.items()})
+        total = percentiles({index: raw[1] for index, raw in raws.items()})
+        ratio = percentiles({i: raw[2] for i, raw in raws.items() if raw[2] is not None})
+        for index in raws:
+            entries[index].engagement["rate"] = rate[index]
+            # Evergreen content is judged by how many watched it and how many of them liked it.
+            entries[index].engagement["total"] = (
+                (total[index] + ratio[index]) / 2 if index in ratio else total[index]
+            )
 
 
 def _eligible(entry: _Entry, lane: Lane, now: datetime) -> bool:
@@ -167,7 +180,7 @@ def _score(entry: _Entry, lane: Lane, now: datetime) -> float:
         weights.relevance * entry.relevance
         + weights.freshness * 2 ** (-age_days / lane.half_life_days)
         + weights.trust * entry.followed
-        + weights.engagement * entry.engagement
+        + weights.engagement * entry.engagement.get(lane.engagement_basis, 0.5)
         + weights.cue * cue
         - weights.noise * entry.noise
         - weights.repeat * entry.repeat

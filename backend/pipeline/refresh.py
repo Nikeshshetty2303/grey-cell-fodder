@@ -29,7 +29,7 @@ from ..sources.substack import fetch_substack
 from ..sources.tavily import search_substack, tavily_api_key, tavily_search_enabled
 from ..sources.youtube import fetch_youtube, fetch_youtube_details
 from .lanes import RankingContext, allocate
-from .ranking import Candidate, select_provider_items
+from .ranking import Candidate, merge_candidates
 from .youtube_discovery import collect_candidates
 
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "sources.json"
@@ -38,8 +38,6 @@ logger = logging.getLogger(__name__)
 TargetFetcher = Callable[[SourceTarget, httpx.AsyncClient], Awaitable[list[ContentItem]]]
 DISCOVERY_FETCH_LIMIT = 5
 MAX_TARGET_FETCH = 50
-# Each provider hands the lane stage this many candidates. The stage picks what is shown.
-POOL_LIMIT = 40
 
 
 def load_sources(profile: DomainProfile | None = None) -> list[Source]:
@@ -232,15 +230,11 @@ async def refresh_feed(
                 )
                 preserve_order = False
             followed[source.name] = {target for target, items in usual if items}
-            pooled, _ = select_provider_items(
-                usual,
-                discoveries,
-                ranking.topics,
-                now,
-                POOL_LIMIT,
-                preserve_discovery_order=preserve_order,
+            # Nothing is cut here: engagement is only known once stats arrive, and the lane
+            # stage needs every candidate to compare them.
+            return merge_candidates(
+                usual, discoveries, ranking.topics, preserve_discovery_order=preserve_order
             )
-            return pooled
 
         batches = await asyncio.gather(*(pool(source) for source in enabled))
         candidates = [candidate for batch in batches for candidate in batch]

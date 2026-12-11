@@ -34,7 +34,7 @@
       ],
       "hype_drop": 0.5,
       "min_hn_points": 20,
-      "min_video_seconds": 240,
+      "min_video_seconds": 60,
       "min_video_views": 500,
       "max_repeat_views": 3
     },
@@ -64,6 +64,7 @@
         "content_types": ["video", "article"],
         "half_life_days": 60,
         "max_age_days": 365,
+        "engagement_basis": "total",
         "followed_share": 50,
         "min_relevance": 0.25,
         "cues": [

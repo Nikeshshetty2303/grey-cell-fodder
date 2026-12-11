@@ -73,6 +73,8 @@ class Lane(BaseModel):
     half_life_days: float = Field(default=7.0, gt=0)
     max_age_days: float | None = Field(default=None, gt=0)  # older items are never eligible
     followed_share: int = Field(default=50, ge=0, le=100)  # percent of slots for followed sources
+    # rate: views or points per day, for news. total: views and like ratio, for evergreen items.
+    engagement_basis: Literal["rate", "total"] = "rate"
     max_per_target: int = Field(default=2, gt=0)  # keeps one followed author from filling a lane
     min_relevance: float = Field(default=0.0, ge=0, le=1)  # applies to discoveries only
     cues: list[Term] = Field(default_factory=list, max_length=40)

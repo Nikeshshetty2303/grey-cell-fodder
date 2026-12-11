@@ -24,6 +24,7 @@ def candidate(
     snippet: str | None = None,
     signals: ItemSignals | None = None,
     views: int | None = None,
+    likes: int | None = None,
 ) -> Candidate:
     item = ContentItem(
         provider=provider,
@@ -34,7 +35,9 @@ def candidate(
         published_at=NOW - timedelta(days=days),
         snippet=snippet,
         signals=signals,
-        youtube_statistics=YouTubeStatistics(view_count=views) if views is not None else None,
+        youtube_statistics=(
+            YouTubeStatistics(view_count=views, like_count=likes) if views is not None else None
+        ),
     )
     return Candidate(item, {("id", external_id)}, targets={followed} if followed else set())
 
@@ -134,6 +137,29 @@ class GateTest(TestCase):
         selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
 
         self.assertCountEqual(titles(selected), ["popular", "brand-new", "followed"])
+
+    def test_only_shorts_and_clips_under_a_minute_are_dropped(self) -> None:
+        quality = QualityConfig(min_video_seconds=60)
+
+        def video(key: str, seconds: int, title: str = "") -> Candidate:
+            return candidate(
+                key,
+                title or key,
+                provider="youtube",
+                content_type="video",
+                signals=ItemSignals(duration_seconds=seconds),
+            )
+
+        candidates = [
+            video("clip", 30),
+            video("quick-explainer", 150),
+            video("talk", 1800),
+            video("tagged", 600, title="A short #shorts upload"),
+        ]
+
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+
+        self.assertCountEqual(titles(selected), ["quick-explainer", "talk"])
 
     def test_opened_and_over_shown_items_do_not_return_and_repeats_rank_lower(self) -> None:
         history = {
@@ -246,6 +272,51 @@ class AllocationTest(TestCase):
             reasons["Context engineering notes"],
             ["Discovery", "412 points on Hacker News", "Covers Context Engineering"],
         )
+
+    def test_a_news_lane_rewards_the_daily_rate_and_an_evergreen_lane_the_total(self) -> None:
+        classic = candidate(
+            "classic",
+            "Classic course",
+            provider="youtube",
+            content_type="video",
+            days=40,
+            views=100_000,
+            likes=4_000,
+        )
+        fresh = candidate(
+            "fresh",
+            "Fresh explainer",
+            provider="youtube",
+            content_type="video",
+            days=1,
+            views=5_000,
+            likes=100,
+        )
+        weights = LaneWeights(engagement=1.0)
+
+        news = allocate([classic, fresh], context([lane("n", 2, weights=weights)]), NOW, {})
+        evergreen = allocate(
+            [classic, fresh],
+            context([lane("e", 2, weights=weights, engagement_basis="total")]),
+            NOW,
+            {},
+        )
+
+        self.assertEqual(titles(news), ["Fresh explainer", "Classic course"])
+        self.assertEqual(titles(evergreen), ["Classic course", "Fresh explainer"])
+
+    def test_the_like_ratio_separates_videos_with_the_same_audience(self) -> None:
+        loved = candidate(
+            "loved", "Loved", provider="youtube", content_type="video", views=50_000, likes=3_000
+        )
+        meh = candidate(
+            "meh", "Meh", provider="youtube", content_type="video", views=50_000, likes=200
+        )
+        lane_ = lane("e", 2, weights=LaneWeights(engagement=1.0), engagement_basis="total")
+
+        selected = allocate([meh, loved], context([lane_]), NOW, {})
+
+        self.assertEqual(titles(selected), ["Loved", "Meh"])
 
     def test_engagement_is_ranked_within_each_provider(self) -> None:
         weights = LaneWeights(engagement=1.0)

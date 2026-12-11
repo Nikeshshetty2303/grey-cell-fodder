@@ -35,8 +35,10 @@ Discoveries that fail a gate are dropped. Followed items are penalised instead.
   `hype_drop` (0.5) is dropped.
 - **Engagement.** Hacker News queries ask Algolia for stories from the last 14 days at or above
   the domain's minimum points. Points and comments are kept. YouTube stats and duration are
-  fetched for every candidate before ranking. Shorts and clips under the minimum length are
-  dropped. Engagement is a percentile within a provider.
+  fetched for every candidate before ranking. Shorts and videos under a minute are dropped.
+  Engagement is a percentile within a provider. A lane scores it by `rate` (views or points
+  per day, for news) or `total` (views and like ratio, for evergreen lanes such as Learn). A
+  like ratio only counts from 1,000 views.
 - **Repeats and stale items.** An item opened, saved, or rated is never shown again. An unopened
   item fades after each run that showed it and disappears after three.
 
@@ -70,9 +72,10 @@ ranker version is `lanes-v1`.
 - ADR 0017 (the 30/70 YouTube split) and the discovery display order in ADR 0018. The search
   order is now one input to a candidate's relevance. YouTube stats are fetched before ranking,
   not after, but remain display-only in the archive.
-- The first-ten-slots rule in ADR 0006 and the per-provider selection in ADR 0008. Each
-  provider still contributes up to 40 candidates, and coverage still reserves slots within
-  that pool.
+- The first-ten-slots rule in ADR 0006 and the per-provider selection in ADR 0008. Providers
+  hand every candidate to the lane stage with no earlier cut, because engagement is only
+  known once stats arrive. Followed sources are kept in view by the per-source cap and the
+  followed share, not by a coverage pass.
 
 ## Consequences
 

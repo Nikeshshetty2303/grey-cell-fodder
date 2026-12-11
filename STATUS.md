@@ -32,6 +32,7 @@
 - [x] Quality gates: anchor and negative terms, hype patterns, Hacker News points floor, YouTube Shorts and stats before ranking, and no repeats of opened, saved, rated, or stale items
 - [x] Every feed item shows why it was chosen; thumbs up and down with a reason are stored per run, position, and lane
 - [x] Curated source pools with no key: Hugging Face Daily Papers, lab and expert blog feeds, and GitHub releases for vLLM, Transformers, and MCP. Each target can be switched off in Settings (ADR 0022)
+- [x] YouTube selection judges every candidate on engagement (no early cut). Learn scores total views and like ratio instead of views per day. Shorts and videos under a minute are dropped
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
 
 ## Next (in order)
