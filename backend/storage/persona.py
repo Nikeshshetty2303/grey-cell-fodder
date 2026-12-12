@@ -5,7 +5,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..config.domains import Topic
+from ..model.content import ContentItem
+from ..model.judgment import PERSONA_CHARS
 from .db import DEFAULT_DB_PATH, database
+from .seen import reaction_history
 
 STATED = "## What I want"
 TOPICS = "## Topics I follow"
@@ -14,7 +17,9 @@ NOTE = (
     '<!-- Edit "What I want" freely. "Topics I follow" comes from Settings → Topics and\n'
     '"What my activity shows" from your ratings. Both are rewritten on every run. -->'
 )
-REASONS = {
+# Skip reasons as the reader sees them. A skip without a reason is stored as "down".
+SKIPS = {
+    "down": "no reason given",
     "off_topic": "off-topic",
     "clickbait": "clickbait or hype",
     "seen_it": "seen it",
@@ -40,71 +45,74 @@ def _stated(text: str) -> str:
     return after.strip()
 
 
-def _label(content: str) -> str:
-    item = json.loads(content)
-    provider = NAMES.get(item["provider"], item["provider"].title())
-    return f"({provider}) {item['title']}"
+def _label(item: ContentItem) -> str:
+    provider = NAMES.get(item.provider, item.provider.title())
+    return f"({provider}) {item.title}"
 
 
-def _activity(domain: str) -> str:
-    """A plain summary of what the reader did. No LLM: it is rebuilt cheaply on every run."""
+def _activity(domain: str, patterns: str, room: int) -> str:
+    """A plain summary of what the reader did, kept within `room` characters.
+
+    No LLM: it is rebuilt cheaply on every run. Each item appears once, under the reaction
+    that counts most for it, so the judge does not read the same title three times.
+    """
+    reactions = reaction_history(domain)[::-1]  # newest first
     with database() as db:
-        ratings = db.execute(
-            """SELECT r.verdict, r.reason, v.content FROM feed_ratings r
-               JOIN feed_item_versions v ON v.id = r.version_id
-               WHERE r.domain = ? ORDER BY r.at DESC""",
-            (domain,),
-        ).fetchall()
         opens = db.execute(
             """SELECT v.content FROM feed_feedback f
                JOIN feed_item_versions v ON v.id = f.version_id
-               WHERE f.domain = ? AND f.action = 'open' ORDER BY f.at DESC""",
+               WHERE f.domain = ? AND f.action = 'open'""",
             (domain,),
         ).fetchall()
+        ratings = db.execute(
+            "SELECT COUNT(*) FROM feed_ratings WHERE domain = ?", (domain,)
+        ).fetchone()[0]
         saved = db.execute(
-            """SELECT v.content FROM feed_saved_items s
-               JOIN feed_item_versions v ON v.id = s.version_id
-               WHERE s.domain = ? ORDER BY s.saved_at DESC""",
-            (domain,),
-        ).fetchall()
-
-    useful = [_label(row["content"]) for row in ratings if row["verdict"] == "up"]
-    skipped = [
-        f"{REASONS.get(row['reason'], 'no reason given')}: {_label(row['content'])}"
-        for row in ratings
-        if row["verdict"] == "down"
-    ]
-    opened = list(dict.fromkeys(_label(row["content"]) for row in opens))
-    by_source = Counter(json.loads(row["content"])["provider"] for row in opens)
-    reasons = Counter(
-        REASONS.get(row["reason"], "no reason") for row in ratings if row["verdict"] == "down"
-    )
-
-    if not (ratings or opens or saved):
+            "SELECT COUNT(*) FROM feed_saved_items WHERE domain = ?", (domain,)
+        ).fetchone()[0]
+    if not reactions:
         return "Not enough activity yet. Rate items with Useful or Skip to fill this in."
-    parts = [
-        f"Updated {datetime.now(UTC):%Y-%m-%d}. From {len(opens)} opens, {len(ratings)} ratings, "
-        f"and {len(saved)} saved items."
+
+    useful = [
+        _label(r.item) + (" (saved)" if r.kind == "save" else "")
+        for r in reactions
+        if r.kind in ("up", "save")
+    ][:RECENT]
+    skips = [r.kind for r in reactions if r.kind in SKIPS]
+    skipped = [f"{SKIPS[r.kind]}: {_label(r.item)}" for r in reactions if r.kind in SKIPS][:RECENT]
+    by_source = Counter(json.loads(row["content"])["provider"] for row in opens)
+
+    head = [
+        f"Updated {datetime.now(UTC):%Y-%m-%d}. From {len(opens)} opens, {ratings} ratings, "
+        f"and {saved} saved items."
     ]
-
-    def section(title: str, lines: list[str]) -> None:
-        if lines:
-            parts.append(f"{title}\n" + "\n".join(f"- {line}" for line in lines[:RECENT]))
-
-    section("Found useful:", useful)
-    section("Saved:", [_label(row["content"]) for row in saved])
-    section("Skipped, with the reason:", skipped)
-    if reasons:
-        parts.append(
-            "Skip reasons so far: " + ", ".join(f"{name} {n}" for name, n in reasons.most_common())
+    if patterns:
+        head.append(f"Patterns so far:\n{patterns}")
+    tail = []
+    if skips:
+        counts = Counter(SKIPS[kind] for kind in skips)
+        tail.append(
+            "Skip reasons so far: " + ", ".join(f"{name} {n}" for name, n in counts.most_common())
         )
-    section("Opened recently:", opened)
     if by_source:
-        parts.append(
+        tail.append(
             "Opens by source: "
             + ", ".join(f"{NAMES.get(p, p.title())} {n}" for p, n in by_source.most_common())
         )
-    return "\n\n".join(parts)
+
+    def render() -> str:
+        parts = list(head)
+        for title, lines in (("Found useful:", useful), ("Skipped, with the reason:", skipped)):
+            if lines:
+                parts.append(f"{title}\n" + "\n".join(f"- {line}" for line in lines))
+        return "\n\n".join([*parts, *tail])
+
+    # The oldest examples go first. The patterns and counts already summarise them.
+    text = render()
+    while len(text) > room and (useful or skipped):
+        (useful if len(useful) >= len(skipped) else skipped).pop()
+        text = render()
+    return text
 
 
 def topics_text(topics: list[Topic]) -> str:
@@ -123,7 +131,12 @@ def topics_text(topics: list[Topic]) -> str:
 
 
 def refresh_persona(
-    domain: str, name: str, seed: str, stated: str | None = None, topics: str = ""
+    domain: str,
+    name: str,
+    seed: str,
+    stated: str | None = None,
+    topics: str = "",
+    patterns: str = "",
 ) -> str:
     """Rewrite the activity section and return the whole persona.
 
@@ -135,19 +148,20 @@ def refresh_persona(
     chosen = stated.strip() if stated is not None else _stated(existing)
     stated = chosen or seed.strip() or "Nothing stated yet."
     followed = f"{TOPICS}\n\n{topics}\n\n" if topics else ""
-    text = (
-        f"# Persona: {name}\n\n{NOTE}\n\n{STATED}\n\n{stated}\n\n{followed}"
-        f"{LEARNED}\n\n{_activity(domain)}\n"
-    )
+    head = f"# Persona: {name}\n\n{NOTE}\n\n{STATED}\n\n{stated}\n\n{followed}{LEARNED}\n\n"
+    # What the reader wrote and the topics always reach the judge. Activity gets what is left.
+    text = f"{head}{_activity(domain, patterns, PERSONA_CHARS - len(head) - 1)}\n"
     if text != existing:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return text
 
 
-def read_persona(domain: str, name: str, seed: str, topics: str = "") -> tuple[str, str, datetime]:
+def read_persona(
+    domain: str, name: str, seed: str, topics: str = "", patterns: str = ""
+) -> tuple[str, str, datetime]:
     """The stated preferences, the activity summary, and when the file last changed."""
-    text = refresh_persona(domain, name, seed, topics=topics)
+    text = refresh_persona(domain, name, seed, topics=topics, patterns=patterns)
     activity = text.split(LEARNED, 1)[1].strip() if LEARNED in text else ""
     changed = datetime.fromtimestamp(persona_path(domain).stat().st_mtime, UTC)
     return _stated(text), activity, changed

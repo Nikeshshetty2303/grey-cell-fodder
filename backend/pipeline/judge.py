@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from ..llm.gateway import Gateway
 from ..model.content import ContentItem
-from ..model.judgment import Judgment
+from ..model.judgment import PERSONA_CHARS, Judgment
 
 BATCH_SIZE = 10
 MAX_CONCURRENT = 3
@@ -21,7 +21,6 @@ MIN_REPLY_TOKENS = 1500
 TOKENS_PER_ITEM = 200
 TEXT_CHARS = 1200
 TRANSCRIPT_CHARS = 2500
-PERSONA_CHARS = 4500  # what I want, the topics, and the activity summary
 
 SYSTEM = "You rate feed items for one reader. Reply with JSON only, no prose."
 RUBRIC = """Rate each item for this reader, using its evidence. For each item return:

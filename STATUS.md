@@ -38,7 +38,9 @@
 - [x] The feed header warns when the judge budget or the free OpenRouter quota runs low
 - [x] YouTube selection judges every candidate on engagement (no early cut). Learn scores total views and like ratio instead of views per day. Shorts and videos under a minute are dropped
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
-- [x] Lanes are defined by format, not source; ratings, saves, and opens now move source and topic scores; repeats count days shown, not runs (ADR 0026)
+- [x] Lanes are defined by format, not source; ratings, saves, and opens now move source and topic scores; repeats count days shown, not runs; judged releases and news always go to What's new (ADR 0026)
+- [x] Persona activity lists each item once, starts with patterns learned from your ratings, and always fits what the judge reads (ADR 0027)
+- [x] Discovered videos under a day old need a 100k-subscriber channel to skip the view minimum; discoveries need judge fit 3 and are dropped when intro level and thin (ADR 0028)
 
 ## Next (in order)
 

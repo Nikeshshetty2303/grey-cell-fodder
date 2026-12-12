@@ -38,7 +38,7 @@ from ..model.content import ContentItem
 from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
 from ..model.usage import RunUsage
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
-from ..pipeline.affinity import learn_preferences
+from ..pipeline.affinity import describe_preferences, learn_preferences
 from ..pipeline.judge import JudgeRun
 from ..pipeline.lanes import RankingContext
 from ..pipeline.refresh import load_sources, refresh_feed
@@ -348,10 +348,21 @@ def _ranking_context(
     )
 
 
+def _patterns(domain: str, profile: DomainProfile, topics: list[Topic]) -> str:
+    vocabulary = build_discovery(profile.name, topics, profile.arxiv_categories).topics
+    return describe_preferences(learn_preferences(reaction_history(domain), vocabulary))
+
+
 def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> JudgeRun | None:
     """Refresh the persona, and set up judging when a free model is available."""
     load_dotenv()
-    persona = refresh_persona(domain, profile.name, profile.persona, topics=topics_text(topics))
+    persona = refresh_persona(
+        domain,
+        profile.name,
+        profile.persona,
+        topics=topics_text(topics),
+        patterns=_patterns(domain, profile, topics),
+    )
     key = openrouter_key()
     models = configured_models()
     if not key or not models:
@@ -487,8 +498,12 @@ class PersonaUpdate(BaseModel):
 
 
 def _persona_view(domain: str, profile: DomainProfile) -> PersonaView:
-    topics = topics_text(_effective_topics(domain, profile))
-    stated, activity, changed = read_persona(domain, profile.name, profile.persona, topics)
+    followed = _effective_topics(domain, profile)
+    topics = topics_text(followed)
+    patterns = _patterns(domain, profile, followed)
+    stated, activity, changed = read_persona(
+        domain, profile.name, profile.persona, topics, patterns
+    )
     return PersonaView(
         stated=stated,
         topics=topics,
@@ -511,8 +526,15 @@ def update_persona(
     profile: Annotated[DomainProfile, Depends(domain_profile)],
     domain: str = DEFAULT_DOMAIN,
 ) -> PersonaView:
-    topics = topics_text(_effective_topics(domain, profile))
-    refresh_persona(domain, profile.name, profile.persona, stated=update.stated, topics=topics)
+    followed = _effective_topics(domain, profile)
+    refresh_persona(
+        domain,
+        profile.name,
+        profile.persona,
+        stated=update.stated,
+        topics=topics_text(followed),
+        patterns=_patterns(domain, profile, followed),
+    )
     return _persona_view(domain, profile)
 
 

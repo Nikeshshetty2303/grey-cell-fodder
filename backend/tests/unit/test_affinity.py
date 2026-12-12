@@ -13,7 +13,12 @@ from backend.config.domains import load_domains
 from backend.main import app
 from backend.model.content import ContentItem
 from backend.model.history import Reaction, ReactionKind
-from backend.pipeline.affinity import Preferences, learn_preferences, source_key
+from backend.pipeline.affinity import (
+    Preferences,
+    describe_preferences,
+    learn_preferences,
+    source_key,
+)
 from backend.pipeline.lanes import RankingContext, allocate
 from backend.pipeline.ranking import Candidate
 from backend.storage.db import database
@@ -100,6 +105,25 @@ class LearnTest(TestCase):
         selected = allocate(candidates, ctx, NOW, {})
 
         self.assertEqual([c.item.external_id for c in selected], ["good", "new", "bad"])
+
+
+class DescribeTest(TestCase):
+    def test_only_clear_signals_are_named(self) -> None:
+        preferences = Preferences(
+            sources={"good.dev": 0.5, "meh.dev": 0.1, "youtube:hype tv": -0.4},
+            topics={"Agents": 0.3, "Crypto": -0.25},
+            depth_lean=0.3,
+        )
+
+        self.assertEqual(
+            describe_preferences(preferences),
+            "- Sources you favour: good.dev\n"
+            "- Sources you skip: hype tv (YouTube)\n"
+            "- Topics you engage with: Agents\n"
+            "- Topics you mark off-topic: Crypto\n"
+            "- You find intro material too basic.",
+        )
+        self.assertEqual(describe_preferences(Preferences()), "")
 
 
 class LaneConfigTest(TestCase):

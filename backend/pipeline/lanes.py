@@ -87,6 +87,7 @@ class _Entry:
     quality: float = 0.5
     # Bonus or penalty from what the reader did with this source and these topics before.
     affinity: float = 0.0
+    judgment: Judgment | None = None
     # Percentile within the provider, by basis. A missing signal is neutral.
     engagement: dict[str, float] = field(default_factory=dict)
     scores: dict[str, float] = field(default_factory=dict)
@@ -100,6 +101,15 @@ def _depth_penalty(depth: str, ctx: RankingContext) -> float:
     if depth == "advanced":
         return base + DEPTH_LEAN_WEIGHT * max(0.0, -lean)
     return base
+
+
+def _new_from_established_channel(item: ContentItem, quality: QualityConfig, now: datetime) -> bool:
+    if (now - item.published_at).days >= 1:
+        return False
+    if not quality.new_video_min_subscribers:
+        return True
+    subscribers = item.signals.subscribers if item.signals else None
+    return subscribers is not None and subscribers >= quality.new_video_min_subscribers
 
 
 def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry | None:
@@ -127,7 +137,7 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
         and quality.min_video_views
         and views is not None
         and views < quality.min_video_views
-        and (now - item.published_at).days >= 1
+        and not _new_from_established_channel(item, quality, now)
     ):
         return None
 
@@ -162,7 +172,10 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
             and judgment.format not in ("release", "news")
         )
         unwanted = thin_pitch or judgment.fit <= 1 or judgment.hype >= 4
-        if unwanted and not followed:
+        weak = judgment.fit < quality.min_discovery_fit or (
+            quality.drop_thin_intro and judgment.depth == "intro" and judgment.substance <= 2
+        )
+        if (unwanted or weak) and not followed:
             return None
         depth = _depth_penalty(judgment.depth, ctx)
         noise = min(1.0, noise + UNWANTED_NOISE * unwanted + depth)
@@ -172,7 +185,16 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
         item
     ) + TOPIC_AFFINITY_WEIGHT * ctx.preferences.topic(matched)
     return _Entry(
-        candidate, followed, relevance, matched, noise, repeat, curated, quality_score, affinity
+        candidate,
+        followed,
+        relevance,
+        matched,
+        noise,
+        repeat,
+        curated,
+        quality_score,
+        affinity,
+        judgment,
     )
 
 
@@ -221,6 +243,9 @@ def _eligible(entry: _Entry, lane: Lane, now: datetime) -> bool:
     if lane.providers and item.provider not in lane.providers:
         return False
     if lane.content_types and item.content_type not in lane.content_types:
+        return False
+    # Releases and news belong in What's new even when a scarcer lane fills first.
+    if entry.judgment is not None and entry.judgment.format in lane.exclude_formats:
         return False
     return entry.followed or entry.relevance >= lane.min_relevance
 

@@ -93,3 +93,41 @@ def learn_preferences(reactions: Iterable[Reaction], topics: dict[str, list[str]
         _affinity(by_topic, topic_weights),
         (basic - advanced) / (basic + advanced + PRIOR),
     )
+
+
+# A source or topic is worth naming once at least one clear signal points its way.
+NOTABLE = 0.25
+MAX_NAMED = 5
+
+
+def _display(key: str) -> str:
+    return f"{key.removeprefix('youtube:')} (YouTube)" if key.startswith("youtube:") else key
+
+
+def _named(scores: dict[str, float], liked: bool) -> str:
+    chosen = sorted(
+        (value, key)
+        for key, value in scores.items()
+        if (value >= NOTABLE if liked else value <= -NOTABLE)
+    )
+    if liked:
+        chosen.reverse()
+    return ", ".join(_display(key) for _, key in chosen[:MAX_NAMED])
+
+
+def describe_preferences(preferences: Preferences) -> str:
+    """The learned scores in plain lines, so the judge reads a pattern instead of guessing one."""
+    lines = []
+    for label, scores, liked in (
+        ("Sources you favour", preferences.sources, True),
+        ("Sources you skip", preferences.sources, False),
+        ("Topics you engage with", preferences.topics, True),
+        ("Topics you mark off-topic", preferences.topics, False),
+    ):
+        if named := _named(scores, liked):
+            lines.append(f"- {label}: {named}")
+    if preferences.depth_lean >= NOTABLE:
+        lines.append("- You find intro material too basic.")
+    elif preferences.depth_lean <= -NOTABLE:
+        lines.append("- You find advanced material too advanced.")
+    return "\n".join(lines)

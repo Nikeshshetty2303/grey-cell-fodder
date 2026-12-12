@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 
 # Bump when the rubric or its scale changes, so cached judgments are redone.
 RUBRIC_VERSION = "judge-v1"
+# How much of the persona the judge reads. The persona file is kept within it.
+PERSONA_CHARS = 4500
 
 Depth = Literal["intro", "practitioner", "advanced"]
 Format = Literal["tutorial", "talk", "paper", "news", "release", "opinion", "promo", "other"]

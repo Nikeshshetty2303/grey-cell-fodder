@@ -16,6 +16,10 @@ runs, even when all three were on the same day.
 - **Lanes are defined by format.** The AI Engineering lanes drop their provider lists and keep
   content types. Learn also accepts Hacker News posts. `Lane.providers` stays available for a
   domain that needs it.
+- **Releases and news go to What's new.** A lane can list `exclude_formats`, the judge's formats
+  that belong elsewhere. Learn and Articles exclude `release` and `news`. The scarcest lane fills
+  first, so before this a small Articles lane took a model launch (GPT-6.3 Astra) away from What's
+  new. Unjudged items are not affected.
 - **Ratings, saves, and opens change scores.** Each source and topic gets an affinity between -1
   and 1, worked out from the stored history on every run, with a prior of three neutral
   observations. It adds up to 0.5 (source) and 0.3 (topic) to a score.

@@ -229,6 +229,24 @@ class JudgedRankingTest(TestCase):
 
         self.assertCountEqual([c.item.external_id for c in selected], ["talk", "launch"])
 
+    def test_weak_and_thin_intro_discoveries_are_dropped_when_configured(self) -> None:
+        names = ["weak", "thin", "solid-intro", "good"]
+        candidates = [Candidate(item(name, "Agents"), {("id", name)}) for name in names]
+        judgments = {
+            ("blogs", "weak"): judgment(fit=2),
+            ("blogs", "thin"): judgment(fit=4, depth="intro", substance=2),
+            ("blogs", "solid-intro"): judgment(fit=4, depth="intro", substance=4),
+            ("blogs", "good"): judgment(fit=3),
+        }
+        quality = QualityConfig(min_discovery_fit=3, drop_thin_intro=True)
+        ctx = RankingContext.build(
+            [self.lane], quality, {"Agents": ["agents"]}, {}, {}, 10, judgments=judgments
+        )
+
+        selected = allocate(candidates, ctx, NOW, {})
+
+        self.assertCountEqual([c.item.external_id for c in selected], ["solid-intro", "good"])
+
     def test_followed_items_the_judge_dislikes_stay_but_rank_lower(self) -> None:
         mine = Candidate(item("mine", "Agents weekly"), {("id", "mine")}, targets={"me"})
         good = Candidate(item("good", "Agents in practice"), {("id", "good")})
@@ -240,6 +258,33 @@ class JudgedRankingTest(TestCase):
         selected = allocate([mine, good], self.context(judgments), NOW, {})
 
         self.assertEqual([c.item.external_id for c in selected], ["good", "mine"])
+
+    def test_judged_releases_go_to_the_news_lane_even_when_another_fills_first(self) -> None:
+        # Articles has fewer candidates than What's new, so it fills first.
+        news = Lane(id="news", name="News", slots=2, content_types=["article", "video"])
+        reads = Lane(
+            id="reads",
+            name="Reads",
+            slots=2,
+            content_types=["article"],
+            exclude_formats=["release", "news"],
+        )
+        launch = Candidate(item("launch", "Introducing a model"), {("id", "launch")})
+        essay = Candidate(item("essay", "Lessons from agents"), {("id", "essay")})
+        talk = Candidate(item("talk", provider="youtube"), {("id", "talk")})
+        judgments = {
+            ("blogs", "launch"): judgment(format="release"),
+            ("blogs", "essay"): judgment(format="opinion"),
+        }
+        ctx = RankingContext.build(
+            [news, reads], QualityConfig(), {}, {}, {}, 10, judgments=judgments
+        )
+
+        lanes = {
+            c.item.external_id: c.item.lane for c in allocate([launch, essay, talk], ctx, NOW, {})
+        }
+
+        self.assertEqual(lanes, {"launch": "news", "essay": "reads", "talk": "news"})
 
     def test_the_shortlist_takes_turns_across_lanes_and_respects_its_limit(self) -> None:
         news = Lane(id="news", name="News", slots=1, providers=["hacker_news"])

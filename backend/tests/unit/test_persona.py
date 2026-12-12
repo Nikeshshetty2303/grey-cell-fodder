@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from backend.main import app
 from backend.model.content import ContentItem
+from backend.model.judgment import PERSONA_CHARS
 from backend.storage.persona import LEARNED, STATED, TOPICS, persona_path, refresh_persona
 from backend.storage.run_history import save_run
 
@@ -68,6 +69,62 @@ class PersonaTest(TestCase):
             activity = text.split(LEARNED, 1)[1]
             self.assertIn("off-topic: (YouTube) Securing agents with our platform", activity)
             self.assertIn("Skip reasons so far: off-topic 1", activity)
+
+    def test_each_item_appears_once_under_its_strongest_reaction(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            liked, kept = _item("liked", "Liked talk"), _item("kept", "Kept talk")
+            run = save_run("ai-engineering", False, {}, [liked, kept])
+
+            def send(path: str, item: ContentItem, **fields: object) -> None:
+                event = {"id": str(uuid4()), "item": item.model_dump(mode="json")}
+                client.post(
+                    path, json={**event, "run_id": run.id, "position": 1, **fields}
+                ).raise_for_status()
+
+            for action in ("open", "save"):
+                send("/api/feed/feedback", liked, action=action, surface="feed")
+                send("/api/feed/feedback", kept, action=action, surface="feed")
+            send("/api/feed/ratings", liked, verdict="up")
+
+            activity = refresh_persona(
+                "ai-engineering", "AI Engineering", "Seed.", patterns="- Sources you favour: x"
+            ).split(LEARNED, 1)[1]
+
+            self.assertEqual(activity.count("Liked talk"), 1)
+            self.assertIn("- (YouTube) Kept talk (saved)", activity)
+            self.assertIn("Patterns so far:\n- Sources you favour: x", activity)
+            self.assertNotIn("Opened recently", activity)
+            self.assertIn("Opens by source: YouTube 2", activity)
+
+    def test_long_activity_is_trimmed_so_the_judge_reads_all_of_it(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            items = [_item(f"i{n}", f"Talk {n:02} " + "x" * 400) for n in range(12)]
+            run = save_run("ai-engineering", False, {}, items)
+            for item in items:
+                client.post(
+                    "/api/feed/ratings",
+                    json={
+                        "id": str(uuid4()),
+                        "item": item.model_dump(mode="json"),
+                        "run_id": run.id,
+                        "position": 1,
+                        "verdict": "up",
+                    },
+                ).raise_for_status()
+
+            text = refresh_persona("ai-engineering", "AI Engineering", "Seed.")
+
+            self.assertLessEqual(len(text), PERSONA_CHARS)
+            self.assertIn("Talk 11", text)  # the newest stays
+            self.assertNotIn("Talk 00", text)  # the oldest goes first
 
 
 class PersonaApiTest(TestCase):

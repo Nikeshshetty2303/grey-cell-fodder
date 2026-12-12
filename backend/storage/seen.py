@@ -42,7 +42,10 @@ def seen_history(domain: str) -> dict[tuple[str, str], SeenInfo]:
 
 
 def reaction_history(domain: str) -> list[Reaction]:
-    """One reaction per item: its latest rating, else a current save, else an open."""
+    """One reaction per item: its latest rating, else a current save, else an open.
+
+    Items come in the order of their deciding reaction, oldest first.
+    """
     with database() as db:
         opened = db.execute(
             """SELECT v.item_id, v.content, 'open' AS kind FROM feed_feedback f
@@ -53,7 +56,7 @@ def reaction_history(domain: str) -> list[Reaction]:
         saved = db.execute(
             """SELECT v.item_id, v.content, 'save' AS kind FROM feed_saved_items s
                JOIN feed_item_versions v ON v.id = s.version_id
-               WHERE s.domain = ?""",
+               WHERE s.domain = ? ORDER BY s.saved_at""",
             (domain,),
         ).fetchall()
         rated = db.execute(
@@ -66,9 +69,10 @@ def reaction_history(domain: str) -> list[Reaction]:
             (domain,),
         ).fetchall()
     # Later rows replace earlier ones, so the order of the three lists sets the precedence.
-    latest: dict[int, tuple[str, ReactionKind]] = {
-        row["item_id"]: (row["content"], row["kind"]) for row in (*opened, *saved, *rated)
-    }
+    latest: dict[int, tuple[str, ReactionKind]] = {}
+    for row in (*opened, *saved, *rated):
+        latest.pop(row["item_id"], None)
+        latest[row["item_id"]] = (row["content"], row["kind"])
     return [
         Reaction(ContentItem.model_validate_json(content), kind)
         for content, kind in latest.values()

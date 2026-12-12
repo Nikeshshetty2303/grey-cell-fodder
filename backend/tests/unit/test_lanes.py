@@ -85,6 +85,26 @@ class GateTest(TestCase):
 
         self.assertCountEqual(titles(selected), ["Building agents in production", "Weekend vlog"])
 
+    def test_a_new_upload_skips_the_view_minimum_only_from_an_established_channel(self) -> None:
+        quality = QualityConfig(min_video_views=500, new_video_min_subscribers=100_000)
+
+        def video(key: str, subscribers: int | None) -> Candidate:
+            return candidate(
+                key,
+                key,
+                provider="youtube",
+                content_type="video",
+                days=0.2,
+                views=5,
+                signals=ItemSignals(subscribers=subscribers),
+            )
+
+        candidates = [video("big", 1_100_000), video("small", 4_380), video("hidden", None)]
+
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+
+        self.assertEqual(titles(selected), ["big"])
+
     def test_negative_terms_in_a_long_description_do_not_block_an_item(self) -> None:
         quality = QualityConfig(negatives=["crypto"])
         talk = candidate("talk", "Serving models", snippet="We cover crypto exchanges briefly.")
