@@ -40,6 +40,7 @@ class ContentItem(BaseModel):
     cover_url: HttpUrl | None = None
     snippet: str | None = None
     discovery_topic: str | None = None
+    channel: str | None = None  # kept in the archive, so ratings can follow a channel
     youtube_statistics: YouTubeStatistics | None = None
     signals: ItemSignals | None = None
     # Full text from the feed, for the judge only. Live only, never archived.

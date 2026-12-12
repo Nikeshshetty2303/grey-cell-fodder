@@ -176,7 +176,7 @@ class QualityConfig(BaseModel):
     )  # drops Shorts and clips when the duration is known
     # Added to noise when the judge rates an item at this depth, e.g. {"intro": 0.4}.
     depth_penalty: dict[str, float] = Field(default_factory=dict)
-    max_repeat_views: int = Field(default=3, gt=0)  # unopened items disappear after this many runs
+    max_repeat_views: int = Field(default=3, gt=0)  # unopened items go after this many days shown
 
     @field_validator("hype_patterns")
     @classmethod

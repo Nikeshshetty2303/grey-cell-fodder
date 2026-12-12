@@ -100,8 +100,8 @@ class RatingTest(TestCase):
             self.assertEqual(
                 rows,
                 [
-                    ("down", "clickbait", 2, "latest", "lanes-v1"),
-                    ("up", None, 2, "latest", "lanes-v1"),
+                    ("down", "clickbait", 2, "latest", "lanes-v2"),
+                    ("up", None, 2, "latest", "lanes-v2"),
                 ],
             )
 
@@ -123,7 +123,7 @@ class RatingTest(TestCase):
             unknown = _rating(item, str(uuid4()), "down", None)
             self.assertEqual(client.post(RATINGS, json=unknown).status_code, 404)
 
-    def test_seen_history_counts_runs_and_marks_acted_on_items(self) -> None:
+    def test_seen_history_counts_days_and_marks_acted_on_items(self) -> None:
         with (
             TemporaryDirectory() as tmp,
             patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
@@ -137,8 +137,8 @@ class RatingTest(TestCase):
 
             history = seen_history("ai-engineering")
 
-            self.assertEqual(history[("hacker_news", "rated")], SeenInfo(shown=2, consumed=True))
-            self.assertEqual(history[("hacker_news", "ignored")], SeenInfo(shown=2, consumed=False))
+            self.assertEqual(history[("hacker_news", "rated")], SeenInfo(shown=1, consumed=True))
+            self.assertEqual(history[("hacker_news", "ignored")], SeenInfo(shown=1, consumed=False))
             self.assertEqual(client.delete("/api/feed/runs").status_code, 204)
             kept = seen_history("ai-engineering")
             self.assertEqual(kept, {("hacker_news", "rated"): SeenInfo(shown=0, consumed=True)})

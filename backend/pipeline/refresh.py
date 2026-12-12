@@ -157,6 +157,7 @@ async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncC
         found = details.get(candidate.item.external_id)
         if candidate.item.provider == "youtube" and found:
             candidate.item.youtube_statistics = found.statistics
+            candidate.item.channel = found.channel_title
             candidate.item.signals = ItemSignals(
                 duration_seconds=found.duration_seconds,
                 author=found.channel_title,

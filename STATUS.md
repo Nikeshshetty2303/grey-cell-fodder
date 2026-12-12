@@ -1,7 +1,7 @@
 # Status
 
 **Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 11 Dec 2026
+**Last updated:** 12 Dec 2026
 
 ## Done
 
@@ -38,6 +38,7 @@
 - [x] The feed header warns when the judge budget or the free OpenRouter quota runs low
 - [x] YouTube selection judges every candidate on engagement (no early cut). Learn scores total views and like ratio instead of views per day. Shorts and videos under a minute are dropped
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
+- [x] Lanes are defined by format, not source; ratings, saves, and opens now move source and topic scores; repeats count days shown, not runs (ADR 0026)
 
 ## Next (in order)
 

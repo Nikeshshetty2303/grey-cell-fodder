@@ -10,7 +10,7 @@ from ..model.judgment import RUBRIC_VERSION, Judgment
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 
-RANKER_VERSION = "lanes-v1"
+RANKER_VERSION = "lanes-v2"
 
 
 class RunItem(ContentItem):

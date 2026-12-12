@@ -8,6 +8,7 @@ from ..config.domains import Lane, LaneWeights, QualityConfig
 from ..model.content import ContentItem
 from ..model.history import SeenInfo
 from ..model.judgment import Judgment
+from .affinity import Preferences
 from .quality import hype_score, percentiles, repeat_penalty, term_matches
 from .ranking import Candidate, matching_topics
 
@@ -20,6 +21,11 @@ ANCHOR_MISS_NOISE = 0.4
 BLOCKED_TERM_NOISE = 0.6
 # A followed source's item the judge found unwanted stays, but well down the lane.
 UNWANTED_NOISE = 0.5
+# How far a source or topic the reader always likes, or always rejects, moves an item.
+SOURCE_AFFINITY_WEIGHT = 0.5
+TOPIC_AFFINITY_WEIGHT = 0.3
+# The most penalty that skipping items as too basic or too advanced can add or remove.
+DEPTH_LEAN_WEIGHT = 0.4
 
 
 @dataclass
@@ -31,6 +37,7 @@ class RankingContext:
     target_names: dict[str, str]
     curated: frozenset[str] = frozenset()  # IDs of pre-vetted pool targets
     judgments: dict[tuple[str, str], Judgment] = field(default_factory=dict)
+    preferences: Preferences = field(default_factory=Preferences)
 
     @classmethod
     def build(
@@ -43,6 +50,7 @@ class RankingContext:
         default_slots: int,
         curated: frozenset[str] = frozenset(),
         judgments: dict[tuple[str, str], Judgment] | None = None,
+        preferences: Preferences | None = None,
     ) -> Self:
         # A domain without lanes still gets a sensible single list.
         return cls(
@@ -53,6 +61,7 @@ class RankingContext:
             target_names,
             curated,
             judgments or {},
+            preferences or Preferences(),
         )
 
 
@@ -76,9 +85,21 @@ class _Entry:
     curated: bool = False
     # (fit + substance) / 10 from the judge. Unjudged items sit in the middle.
     quality: float = 0.5
+    # Bonus or penalty from what the reader did with this source and these topics before.
+    affinity: float = 0.0
     # Percentile within the provider, by basis. A missing signal is neutral.
     engagement: dict[str, float] = field(default_factory=dict)
     scores: dict[str, float] = field(default_factory=dict)
+
+
+def _depth_penalty(depth: str, ctx: RankingContext) -> float:
+    base = ctx.quality.depth_penalty.get(depth, 0.0)
+    lean = ctx.preferences.depth_lean
+    if depth == "intro":
+        return max(0.0, base + DEPTH_LEAN_WEIGHT * lean)
+    if depth == "advanced":
+        return base + DEPTH_LEAN_WEIGHT * max(0.0, -lean)
+    return base
 
 
 def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry | None:
@@ -143,11 +164,16 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
         unwanted = thin_pitch or judgment.fit <= 1 or judgment.hype >= 4
         if unwanted and not followed:
             return None
-        depth = quality.depth_penalty.get(judgment.depth, 0.0)
+        depth = _depth_penalty(judgment.depth, ctx)
         noise = min(1.0, noise + UNWANTED_NOISE * unwanted + depth)
         relevance = judgment.fit / 5
         quality_score = (judgment.fit + judgment.substance) / 10
-    return _Entry(candidate, followed, relevance, matched, noise, repeat, curated, quality_score)
+    affinity = SOURCE_AFFINITY_WEIGHT * ctx.preferences.source(
+        item
+    ) + TOPIC_AFFINITY_WEIGHT * ctx.preferences.topic(matched)
+    return _Entry(
+        candidate, followed, relevance, matched, noise, repeat, curated, quality_score, affinity
+    )
 
 
 def _raw_engagement(item: ContentItem, now: datetime) -> tuple[float, float, float | None] | None:
@@ -215,6 +241,7 @@ def _score(entry: _Entry, lane: Lane, now: datetime) -> float:
         + weights.quality * entry.quality
         - weights.noise * entry.noise
         - weights.repeat * entry.repeat
+        + entry.affinity
     )
 
 

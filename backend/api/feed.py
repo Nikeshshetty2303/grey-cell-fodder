@@ -38,6 +38,7 @@ from ..model.content import ContentItem
 from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
 from ..model.usage import RunUsage
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
+from ..pipeline.affinity import learn_preferences
 from ..pipeline.judge import JudgeRun
 from ..pipeline.lanes import RankingContext
 from ..pipeline.refresh import load_sources, refresh_feed
@@ -55,7 +56,7 @@ from ..storage.judgments import llm_requests_today, load_judgments, log_llm_call
 from ..storage.persona import LEARNED, STATED, read_persona, refresh_persona, topics_text
 from ..storage.ratings import RatedItem, Rating, list_ratings, record_rating
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
-from ..storage.seen import seen_history
+from ..storage.seen import reaction_history, seen_history
 from ..storage.source_preferences import (
     advance_youtube_rotation,
     read_preferences,
@@ -343,6 +344,7 @@ def _ranking_context(
         sum(source.display_limit or 10 for source in sources if source.enabled) or 10,
         frozenset(target.id for source in sources for target in source.targets if target.curated),
         load_judgments(),
+        learn_preferences(reaction_history(domain), discovery.topics),
     )
 
 
