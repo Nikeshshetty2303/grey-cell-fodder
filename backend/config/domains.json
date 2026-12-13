@@ -37,7 +37,6 @@
       "min_hn_points": 20,
       "min_video_seconds": 60,
       "min_video_views": 500,
-      "new_video_min_subscribers": 100000,
       "min_discovery_fit": 3,
       "drop_thin_intro": true,
       "max_repeat_views": 3,

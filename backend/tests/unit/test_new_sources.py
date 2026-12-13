@@ -8,15 +8,18 @@ from uuid import uuid4
 import httpx
 from fastapi.testclient import TestClient
 
-from backend.config.domains import Lane, LaneWeights, QualityConfig
+from backend.config.domains import DiscoveryConfig, Lane, LaneWeights, QualityConfig
 from backend.main import app
 from backend.model.content import ContentItem, ItemSignals
 from backend.model.sources import SourceTarget
 from backend.pipeline.lanes import RankingContext, allocate
 from backend.pipeline.ranking import Candidate
+from backend.pipeline.refresh import FETCHERS, load_sources, refresh_feed
 from backend.sources.blogs import blog_feed_url, fetch_blog
 from backend.sources.github import MAX_RELEASES, fetch_github_releases
 from backend.sources.hf_papers import fetch_hf_papers
+from backend.storage.run_history import clear_runs, list_runs, save_run
+from backend.storage.seen import seen_history
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
 
@@ -38,6 +41,30 @@ def transport(body: str | bytes | list[object], seen: list[httpx.Request]) -> ht
 
 
 class HuggingFacePapersTest(IsolatedAsyncioTestCase):
+    async def test_small_display_cap_keeps_the_whole_configured_pool_for_ranking(self) -> None:
+        source = next(s for s in load_sources() if s.name == "hf_papers")
+        source.display_limit = 1
+        requested: list[int] = []
+
+        async def fetch(target: SourceTarget, client: httpx.AsyncClient) -> list[ContentItem]:
+            requested.append(target.fetch_limit)
+            return [
+                candidate(
+                    f"2612.{n:05d}", "Agents", provider="hf_papers", signals={"points": n}
+                ).item
+                for n in range(1, target.fetch_limit + 1)
+            ]
+
+        lane = Lane(id="research", name="Research", slots=4, weights=LaneWeights(engagement=1))
+        with (
+            patch.dict("os.environ", {"OPENROUTER_KEY": "", "OPENROUTER_API_KEY": ""}),
+            patch.dict(FETCHERS, hf_papers=fetch),
+        ):
+            items, _ = await refresh_feed([source], DiscoveryConfig(), ranking=context(lane))
+
+        self.assertEqual(requested, [40])
+        self.assertEqual([item.external_id for item in items], ["2612.00040"])
+
     async def test_reads_upvotes_comments_and_the_ai_summary(self) -> None:
         seen: list[httpx.Request] = []
         entries = [
@@ -229,6 +256,61 @@ class CuratedPoolTest(TestCase):
         )
         hugging_item = next(c.item for c in selected if c.item.provider == "hf_papers")
         self.assertIn("42 upvotes on Hugging Face", hugging_item.reasons)
+
+
+class PaperHistoryTest(TestCase):
+    def setUp(self) -> None:
+        tmp = self.enterContext(TemporaryDirectory())
+        self.enterContext(patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.db")}))
+        self.lane = Lane(id="research", name="Research", slots=4)
+        self.arxiv = candidate("http://arxiv.org/abs/2612.00001v1", "Agents", provider="arxiv")
+        self.hf = candidate("2612.00001", "Agents", provider="hf_papers")
+        self.revised = candidate(
+            "opaque", "Agents", provider="arxiv", url="https://arxiv.org/pdf/2612.00001v3.pdf"
+        )
+
+    def test_opened_paper_stays_hidden_on_both_providers_after_history_clear(self) -> None:
+        domain = "ai-engineering"
+        run = save_run(domain, False, {}, [self.hf.item])
+        with TestClient(app) as client:
+            client.post(
+                "/api/feed/feedback",
+                json={
+                    "id": str(uuid4()),
+                    "run_id": run.id,
+                    "action": "open",
+                    "surface": "feed",
+                    "item": self.hf.item.model_dump(mode="json"),
+                    "position": 1,
+                },
+            ).raise_for_status()
+        clear_runs(domain)
+        ctx = context(self.lane)
+        ctx.history = seen_history(domain)
+        other = candidate("2612.00002", "Other agents", provider="arxiv")
+        article = candidate("2612.00001", "Agents", provider="blogs")
+        pool = [self.arxiv, self.hf, self.revised, other, article]
+        self.assertEqual(allocate(pool, ctx, NOW, {}), [other, article])
+        ctx.history = seen_history("other-domain")
+        self.assertEqual(allocate([self.arxiv], ctx, NOW, {}), [self.arxiv])
+
+    def test_versions_share_distinct_days_and_new_badges_but_keep_archive_ids(self) -> None:
+        copies = [self.arxiv, self.hf, self.revised]
+        for index, copy in enumerate(copies):
+            with patch("backend.storage.run_history.datetime") as clock:
+                clock.now.return_value = NOW + timedelta(days=index // 2)
+                save_run("demo", False, {}, [copy.item])
+        ctx = context(self.lane)
+        ctx.history = seen_history("demo")
+        self.assertEqual([info.shown for info in ctx.history.values()], [2])
+        self.assertEqual(allocate([self.hf], ctx, NOW, {}), [self.hf])
+        ctx.quality.max_repeat_views = 2
+        self.assertEqual(allocate([self.hf, self.arxiv], ctx, NOW, {}), [])
+        archived = [run.items[0] for run in reversed(list_runs("demo"))]
+        self.assertFalse(any(item.is_new for item in archived))
+        self.assertEqual(
+            [item.external_id for item in archived], [c.item.external_id for c in copies]
+        )
 
 
 class CustomTargetTest(TestCase):

@@ -104,9 +104,12 @@ class TopicTest(TestCase):
             patch(
                 "backend.pipeline.refresh.fetch_youtube_details",
                 return_value={
+                    "picked": VideoDetails(statistics=YouTubeStatistics(view_count=500)),
+                    "inference": VideoDetails(statistics=YouTubeStatistics(view_count=510)),
+                    "shared": VideoDetails(statistics=YouTubeStatistics(view_count=36)),
                     "agents": VideoDetails(
                         statistics=YouTubeStatistics(view_count=1500, like_count=0)
-                    )
+                    ),
                 },
             ) as fetch_details,
             # This test is about concepts and evidence, not about repeats across runs.
@@ -161,6 +164,8 @@ class TopicTest(TestCase):
                 [entry["external_id"] for entry in run["items"]],
             )
             self.assertTrue(all(entry["youtube_statistics"] is None for entry in archive["items"]))
+            archived_pick = next(e for e in archive["items"] if e["external_id"] == "picked")
+            self.assertIn("500 views at selection", archived_pick["reasons"])
             archived = archive["youtube_discovery"]
             self.assertEqual(archived["queries"], trace["queries"])
             self.assertEqual(archived["candidates"], [])

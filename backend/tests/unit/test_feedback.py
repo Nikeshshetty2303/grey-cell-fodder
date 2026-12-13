@@ -56,6 +56,11 @@ class FeedbackTest(TestCase):
         ):
             item = _item()
             run = save_run("ai-engineering", False, {}, [item])
+            # Feedback on a past run must retain the ranker that originally showed it.
+            with database() as db, db:
+                db.execute(
+                    "UPDATE feed_runs SET ranker_version = 'lanes-v2' WHERE id = ?", (run.id,)
+                )
             updated = item.model_copy(update={"title": "Revised paper title"})
             save_run("ai-engineering", True, {}, [updated])
             rendered = {

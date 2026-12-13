@@ -212,6 +212,12 @@
             <div id="usage-cards" class="usage-cards"></div>
           </section>
           <section id="settings-storage" aria-label="Storage" hidden>
+            <div id="memory-controls" hidden>
+              <h2 class="settings-subhead">Recommendation memory</h2>
+              <p class="sources-note">Clearing run history keeps your recommendations personalized. Reset memory to let previously shown, opened, saved or rated items appear again in this domain.</p>
+              <button type="button" class="sources-button" id="memory-reset" disabled>Reset recommendation memory</button>
+              <p class="sources-note" id="memory-status" role="status"></p>
+            </div>
             <dl class="settings-details">
               <dt>Browser storage</dt>
               <dd>Read marks, theme, and older browser-only runs are available in this browser. Session targets last until you reload.</dd>
@@ -267,7 +273,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=topics"></script>
+  <script type="module" src="js/app.js?v=memory"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

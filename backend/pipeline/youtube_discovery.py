@@ -2,9 +2,6 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from itertools import zip_longest
 
-import httpx
-from pydantic import ValidationError
-
 from ..config.domains import Topic
 from ..model.content import ContentItem
 from ..model.sources import SourceTarget, YouTubeSearchOrder
@@ -49,8 +46,7 @@ def plan_queries(topics: list[Topic], offset: int) -> list[YouTubeQuery]:
 
 async def collect_candidates(
     plan: YouTubeSearch,
-    fetcher: Callable[[SourceTarget, httpx.AsyncClient], Awaitable[list[ContentItem]]],
-    client: httpx.AsyncClient,
+    fetcher: Callable[[SourceTarget], Awaitable[list[ContentItem] | None]],
 ) -> dict[str, tuple[ContentItem, YouTubeCandidate]]:
     async def fetch(query: YouTubeQuery) -> list[ContentItem]:
         target = SourceTarget(
@@ -61,9 +57,8 @@ async def collect_candidates(
             fetch_limit=CANDIDATES_PER_QUERY,
             youtube_search_order=query.search_order,
         )
-        try:
-            items = await fetcher(target, client)
-        except (httpx.HTTPError, ValidationError, RuntimeError, ValueError, KeyError, TypeError):
+        items = await fetcher(target)
+        if items is None:
             query.status = "failed"
             return []
         query.result_count = len(items)

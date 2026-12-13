@@ -1,16 +1,24 @@
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from ..model.content import ContentItem
 
 
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[^\W_]+", text.casefold()))
+
+
+# Only cache the vocabulary. Feed titles and descriptions change every run.
+_term_words = lru_cache(maxsize=1024)(_words)
+
+
 def matching_topics(text: str, topics: dict[str, list[str]]) -> set[str]:
-    normalized = " ".join(re.findall(r"[^\W_]+", text.casefold()))
-    words = f" {normalized} "
+    words = f" {_words(text)} "
     return {
         topic
         for topic, terms in topics.items()
-        if any(f" {term.casefold()} " in words for term in terms)
+        if any((phrase := _term_words(term)) and f" {phrase} " in words for term in terms)
     }
 
 

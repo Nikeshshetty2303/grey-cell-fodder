@@ -1,7 +1,10 @@
 import json
 import os
 import re
+from collections.abc import AsyncIterator
+from dataclasses import asdict
 from datetime import datetime
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -41,7 +44,7 @@ from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
 from ..pipeline.affinity import describe_preferences, learn_preferences
 from ..pipeline.judge import JudgeRun
 from ..pipeline.lanes import RankingContext
-from ..pipeline.refresh import load_sources, refresh_feed
+from ..pipeline.refresh import SourceReport, load_sources, refresh_feed
 from ..pipeline.youtube_discovery import plan_queries
 from ..sources.blogs import blog_feed_url
 from ..sources.github import REPOSITORY
@@ -53,10 +56,10 @@ from ..sources.substack import (
 from ..sources.tavily import tavily_api_key, tavily_search_enabled
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
 from ..storage.judgments import llm_requests_today, load_judgments, log_llm_calls, save_judgments
-from ..storage.persona import LEARNED, STATED, read_persona, refresh_persona, topics_text
+from ..storage.persona import MAX_STATED_CHARS, SECTION_MARKERS, read_persona, refresh_persona
 from ..storage.ratings import RatedItem, Rating, list_ratings, record_rating
 from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
-from ..storage.seen import reaction_history, seen_history
+from ..storage.seen import reaction_history, reset_memory, seen_history
 from ..storage.source_preferences import (
     advance_youtube_rotation,
     read_preferences,
@@ -65,6 +68,7 @@ from ..storage.source_preferences import (
 from ..storage.usage import log_api_usage
 
 router = APIRouter()
+_RUN_LOCK = Lock()
 
 ManagedProvider = Literal[
     "youtube", "arxiv", "substack", "hacker_news", "hf_papers", "blogs", "github"
@@ -360,7 +364,7 @@ def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> Judg
         domain,
         profile.name,
         profile.persona,
-        topics=topics_text(topics),
+        topics=topics,
         patterns=_patterns(domain, profile, topics),
     )
     key = openrouter_key()
@@ -372,11 +376,22 @@ def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> Judg
 
 
 def _store_judging(domain: str, judge: JudgeRun) -> None:
-    save_judgments(judge.new)
     log_llm_calls(domain, judge.gateway.calls)
+    save_judgments(judge.new)
+
+
+async def _single_run() -> AsyncIterator[None]:
+    # All domains spend the same daily quota. Keep the guard through logging and archiving.
+    if not _RUN_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "A feed run is already in progress. Try again when it finishes.")
+    try:
+        yield
+    finally:
+        _RUN_LOCK.release()
 
 
 async def _collect_feed(
+    response: Response,
     domain: str,
     profile: DomainProfile,
     settings: dict[ManagedProvider, ProviderSettings] | None,
@@ -391,6 +406,7 @@ async def _collect_feed(
     ranking = await run_in_threadpool(_ranking_context, domain, profile, configured, discovery)
     judge = await run_in_threadpool(_judge_run, domain, profile, topics)
     usage = RunUsage()
+    reports: dict[str, SourceReport] = {}
     try:
         items, coverage = await refresh_feed(
             configured,
@@ -400,6 +416,7 @@ async def _collect_feed(
             ranking=ranking,
             judge=judge,
             usage=usage,
+            reports=reports,
         )
     except httpx.HTTPError:
         raise HTTPException(
@@ -412,10 +429,21 @@ async def _collect_feed(
             await run_in_threadpool(_store_judging, domain, judge)
         if usage.youtube_units:
             await run_in_threadpool(log_api_usage, "youtube", usage.youtube_units)
+    if reports:
+        # Both endpoints keep their original response bodies, including null for empty runs.
+        header = json.dumps(
+            {key: {**asdict(r), "status": r.status} for key, r in reports.items()},
+            separators=(",", ":"),
+        )
+        if all(r.status == "failed" for r in reports.values()):
+            raise HTTPException(
+                502, "No sources responded successfully.", headers={"X-Source-Status": header}
+            )
+        response.headers["X-Source-Status"] = header
     return items, coverage, youtube
 
 
-@router.post("/refresh", response_model=list[ContentItem])
+@router.post("/refresh", response_model=list[ContentItem], dependencies=[Depends(_single_run)])
 async def refresh(
     response: Response,
     profile: Annotated[DomainProfile, Depends(domain_profile)],
@@ -425,21 +453,22 @@ async def refresh(
     domain: str = DEFAULT_DOMAIN,
 ) -> list[ContentItem]:
     items, coverage, _ = await _collect_feed(
-        domain, profile, settings, discover_ai if discover is None else discover
+        response, domain, profile, settings, discover_ai if discover is None else discover
     )
     if coverage:
         response.headers["X-Target-Coverage"] = json.dumps(coverage, separators=(",", ":"))
     return items
 
 
-@router.post("/runs")
+@router.post("/runs", dependencies=[Depends(_single_run)])
 async def create_run(
+    response: Response,
     profile: Annotated[DomainProfile, Depends(domain_profile)],
     domain: str = DEFAULT_DOMAIN,
     settings: dict[ManagedProvider, ProviderSettings] | None = None,
     discover: bool = False,
 ) -> SavedRun | EmptyDiscoveryRun | None:
-    items, coverage, youtube = await _collect_feed(domain, profile, settings, discover)
+    items, coverage, youtube = await _collect_feed(response, domain, profile, settings, discover)
     evidence = None
     if youtube is not None:
         evidence = YouTubeDiscovery(**youtube.trace.model_dump(), candidates=youtube.candidates)
@@ -457,9 +486,19 @@ def run_history(domain: str = DEFAULT_DOMAIN) -> list[SavedRun]:
     return list_runs(domain)
 
 
-@router.delete("/runs", status_code=204, dependencies=[Depends(domain_profile)])
+@router.delete(
+    "/runs", status_code=204, dependencies=[Depends(domain_profile), Depends(_single_run)]
+)
 def delete_run_history(domain: str = DEFAULT_DOMAIN) -> Response:
     clear_runs(domain)
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/memory", status_code=204, dependencies=[Depends(domain_profile), Depends(_single_run)]
+)
+def reset_recommendation_memory(domain: str = DEFAULT_DOMAIN) -> Response:
+    reset_memory(domain)
     return Response(status_code=204)
 
 
@@ -487,29 +526,28 @@ class PersonaView(BaseModel):
 class PersonaUpdate(BaseModel):
     # The judge reads the first 4,500 characters of the file. The topics and the activity
     # summary follow this text, so keep the reader's part short enough to leave them room.
-    stated: Annotated[str, StringConstraints(max_length=2000)]
+    stated: Annotated[str, StringConstraints(max_length=MAX_STATED_CHARS)]
 
     @field_validator("stated")
     @classmethod
     def no_section_markers(cls, text: str) -> str:
-        if STATED in text or LEARNED in text:
-            raise ValueError("Leave out the section headings; they are added for you.")
+        if any(marker in text for marker in SECTION_MARKERS):
+            raise ValueError("Leave out the section headings. They are added for you.")
         return text
 
 
-def _persona_view(domain: str, profile: DomainProfile) -> PersonaView:
+def _persona_view(domain: str, profile: DomainProfile, update: str | None = None) -> PersonaView:
     followed = _effective_topics(domain, profile)
-    topics = topics_text(followed)
     patterns = _patterns(domain, profile, followed)
-    stated, activity, changed = read_persona(
-        domain, profile.name, profile.persona, topics, patterns
+    snapshot = read_persona(
+        domain, profile.name, profile.persona, followed, patterns, stated=update
     )
     return PersonaView(
-        stated=stated,
-        topics=topics,
-        activity=activity,
+        stated=snapshot.stated,
+        topics=snapshot.topics,
+        activity=snapshot.activity,
         default=profile.persona.strip(),
-        updated_at=changed,
+        updated_at=snapshot.updated_at,
     )
 
 
@@ -526,16 +564,7 @@ def update_persona(
     profile: Annotated[DomainProfile, Depends(domain_profile)],
     domain: str = DEFAULT_DOMAIN,
 ) -> PersonaView:
-    followed = _effective_topics(domain, profile)
-    refresh_persona(
-        domain,
-        profile.name,
-        profile.persona,
-        stated=update.stated,
-        topics=topics_text(followed),
-        patterns=_patterns(domain, profile, followed),
-    )
-    return _persona_view(domain, profile)
+    return _persona_view(domain, profile, update.stated)
 
 
 @router.get("/ratings", dependencies=[Depends(domain_profile)])

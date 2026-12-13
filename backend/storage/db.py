@@ -131,6 +131,40 @@ MIGRATIONS = (
         )""",
         "CREATE INDEX api_usage_by_service ON api_usage (service, at)",
     ),
+    (
+        """CREATE TABLE feed_exposures (
+            domain TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            paper_url TEXT NOT NULL,
+            shown_day TEXT NOT NULL,
+            PRIMARY KEY (domain, provider, external_id, paper_url, shown_day)
+        ) WITHOUT ROWID""",
+        """INSERT INTO feed_exposures
+           SELECT DISTINCT r.domain, i.provider, i.external_id,
+               CASE WHEN i.provider IN ('arxiv', 'hf_papers')
+                    THEN json_extract(v.content, '$.url') ELSE '' END, substr(r.at, 1, 10)
+           FROM feed_runs r JOIN feed_run_items ri ON r.sequence = ri.run_sequence
+           JOIN feed_item_versions v ON v.id = ri.version_id
+           JOIN feed_items i ON i.id = v.item_id""",
+        """CREATE TABLE memory_resets (
+            domain TEXT PRIMARY KEY,
+            reset_at TEXT NOT NULL
+        )""",
+        # Keep the archive and library intact. Only recommendation readers use these views.
+        """CREATE VIEW memory_feedback AS
+           SELECT f.rowid AS event_order, f.* FROM feed_feedback f
+           LEFT JOIN memory_resets m ON m.domain = f.domain
+           WHERE m.reset_at IS NULL OR f.at > m.reset_at""",
+        """CREATE VIEW memory_ratings AS
+           SELECT r.rowid AS event_order, r.* FROM feed_ratings r
+           LEFT JOIN memory_resets m ON m.domain = r.domain
+           WHERE m.reset_at IS NULL OR r.at > m.reset_at""",
+        """CREATE VIEW memory_saved_items AS
+           SELECT s.* FROM feed_saved_items s
+           LEFT JOIN memory_resets m ON m.domain = s.domain
+           WHERE m.reset_at IS NULL OR s.saved_at > m.reset_at""",
+    ),
 )
 
 

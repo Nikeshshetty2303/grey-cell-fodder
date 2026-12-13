@@ -101,18 +101,29 @@ async def _judge_batch(
     if reply is None:
         return {}
     data, model = reply
+    entries = data.get("items")
+    if not isinstance(entries, list):
+        return {}
+    # Only the one-based IDs printed in this batch can identify an item.
+    by_id = {str(index): item for index, item in enumerate(batch, start=1)}
+    seen: set[str] = set()
     found: dict[tuple[str, str], Judgment] = {}
-    for entry in data.get("items") or []:
+    for entry in entries:
         if not isinstance(entry, dict):
             continue
+        index = str(entry.get("id")).strip().removeprefix("item ").strip()
+        item = by_id.get(index)
+        if item is None:
+            continue
+        key = (item.provider, item.external_id)
+        # Conflicting replies make even the first verdict unsafe to cache.
+        if index in seen:
+            found.pop(key, None)
+            continue
+        seen.add(index)
         try:
-            index = int(str(entry.get("id")).strip().removeprefix("item").strip())
-            item = batch[index - 1]
-            fields = {key: entry.get(key) for key in Judgment.model_fields if key != "model"}
-            found[(item.provider, item.external_id)] = Judgment.model_validate(
-                {**fields, "model": model}
-            )
-        except (ValueError, IndexError, TypeError, ValidationError):
+            found[key] = Judgment.model_validate({**entry, "model": model})
+        except ValidationError:
             continue
     return found
 
@@ -136,9 +147,14 @@ async def judge_items(
     tasks = [asyncio.create_task(run(batch)) for batch in batches]
     if not tasks:
         return {}
-    done, pending = await asyncio.wait(tasks, timeout=TIME_BUDGET_SECONDS)
-    for task in pending:
-        task.cancel()
+    try:
+        done, _ = await asyncio.wait(tasks, timeout=TIME_BUDGET_SECONDS)
+    finally:
+        # A cancelled run must not keep dispatching batches after its calls are logged.
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
     found: dict[tuple[str, str], Judgment] = {}
     for task in done:
         if not task.cancelled() and task.exception() is None:

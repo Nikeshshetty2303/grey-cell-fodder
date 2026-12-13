@@ -21,7 +21,6 @@ from backend.pipeline.affinity import (
 )
 from backend.pipeline.lanes import RankingContext, allocate
 from backend.pipeline.ranking import Candidate
-from backend.storage.db import database
 from backend.storage.run_history import save_run
 from backend.storage.seen import reaction_history, seen_history
 
@@ -143,13 +142,12 @@ class HistoryTest(TestCase):
             TestClient(app) as client,
         ):
             shown = item("a")
-            runs = [save_run("ai-engineering", False, {}, [shown]) for _ in range(3)]
-            self.assertEqual(seen_history("ai-engineering")[("blogs", "a")].shown, 1)
-            with database() as db, db:
-                db.execute(
-                    "UPDATE feed_runs SET at = '2026-01-01T10:00:00+00:00' WHERE id = ?",
-                    (runs[0].id,),
-                )
+            with patch("backend.storage.run_history.datetime") as clock:
+                clock.now.return_value = NOW
+                runs = [save_run("ai-engineering", False, {}, [shown]) for _ in range(3)]
+                self.assertEqual(seen_history("ai-engineering")[("blogs", "a")].shown, 1)
+                clock.now.return_value = NOW.replace(day=12)
+                save_run("ai-engineering", False, {}, [shown])
             self.assertEqual(seen_history("ai-engineering")[("blogs", "a")].shown, 2)
 
             event = {

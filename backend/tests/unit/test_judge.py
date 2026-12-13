@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ from backend.pipeline.judge import (
     BATCH_SIZE,
     MIN_REPLY_TOKENS,
     JudgeRun,
+    _judge_batch,
     evidence,
     judge_items,
 )
@@ -121,6 +123,68 @@ class GatewayTest(IsolatedAsyncioTestCase):
 
 
 class JudgeTest(IsolatedAsyncioTestCase):
+    async def test_cancelled_judging_drains_the_in_flight_request(self) -> None:
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def respond(request: httpx.Request) -> httpx.Response:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+            raise AssertionError("Request should have been cancelled")
+
+        gateway = Gateway("key", ["a/b:free"], budget=1)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            task = asyncio.create_task(judge_items([item("one")], "Persona.", gateway, client, {}))
+            await asyncio.wait_for(started.wait(), timeout=5)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            self.assertTrue(stopped.is_set())
+            self.assertEqual(gateway.remaining, 0)
+
+    async def test_only_unambiguous_batch_ids_reach_the_cache(self) -> None:
+        batch = [item(key) for key in ("first", "second", "third", "fourth", "last")]
+        fields = judgment().model_dump()
+        entries = [
+            {**fields, "id": "item 2", "fit": 5},
+            {**fields, "id": 1},
+            {**fields, "id": "item 1", "fit": 1},
+            {**fields, "id": "1"},
+            {**fields, "id": 0},
+            {**fields, "id": "item -1"},
+            {**fields, "id": len(batch) + 1},
+            {**fields, "id": "+3"},
+            {**fields, "id": 3.0},
+            fields,
+            None,
+        ]
+        transport = httpx.MockTransport(lambda _: reply(json.dumps({"items": entries})))
+        gateway = Gateway("key", ["a/b:free"], budget=1)
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+        ):
+            async with httpx.AsyncClient(transport=transport) as client:
+                found = await judge_items(batch, "Persona.", gateway, client, {})
+            expected = {("blogs", "second"): judgment(fit=5, model="x/model:free")}
+            self.assertEqual(found, expected)
+            save_judgments(found)
+            self.assertEqual(load_judgments(), expected)
+
+    async def test_malformed_items_leave_the_batch_unjudged(self) -> None:
+        for value in (None, 42, "item 1", {"id": 1}):
+            with self.subTest(items=value):
+                body = json.dumps({"items": value})
+                transport = httpx.MockTransport(lambda _, body=body: reply(body))
+                gateway = Gateway("key", ["a/b:free"], budget=1)
+                async with httpx.AsyncClient(transport=transport) as client:
+                    found = await _judge_batch([item("one")], "Persona.", gateway, client, {})
+                self.assertEqual(found, {})
+                self.assertEqual(gateway.remaining, 0)
+
     async def test_items_are_judged_in_batches_and_bad_entries_are_skipped(self) -> None:
         prompts: list[str] = []
 

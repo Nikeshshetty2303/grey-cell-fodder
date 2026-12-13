@@ -11,8 +11,9 @@ from fastapi.testclient import TestClient
 from backend.main import app
 from backend.model.content import ContentItem
 from backend.model.history import SeenInfo
-from backend.storage.run_history import list_runs, save_run
-from backend.storage.seen import seen_history
+from backend.storage.db import MIGRATIONS, database
+from backend.storage.run_history import clear_runs, list_runs, save_run, store_item_version
+from backend.storage.seen import reaction_history, seen_history
 
 RATINGS = "/api/feed/ratings"
 
@@ -100,8 +101,8 @@ class RatingTest(TestCase):
             self.assertEqual(
                 rows,
                 [
-                    ("down", "clickbait", 2, "latest", "lanes-v2"),
-                    ("up", None, 2, "latest", "lanes-v2"),
+                    ("down", "clickbait", 2, "latest", "lanes-v4"),
+                    ("up", None, 2, "latest", "lanes-v4"),
                 ],
             )
 
@@ -141,5 +142,73 @@ class RatingTest(TestCase):
             self.assertEqual(history[("hacker_news", "ignored")], SeenInfo(shown=1, consumed=False))
             self.assertEqual(client.delete("/api/feed/runs").status_code, 204)
             kept = seen_history("ai-engineering")
-            self.assertEqual(kept, {("hacker_news", "rated"): SeenInfo(shown=0, consumed=True)})
+            self.assertEqual(kept, history)
             self.assertEqual(len(client.get(RATINGS).json()), 1)
+
+    def test_upgrade_preserves_distinct_exposure_days_after_clear(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+        ):
+            with patch("backend.storage.db.MIGRATIONS", MIGRATIONS[:-1]), database() as db, db:
+                _, version = store_item_version(db, _item())
+                for idx, day in enumerate((10, 10, 11)):
+                    seq = db.execute(
+                        """INSERT INTO feed_runs (id, domain, at, discover, coverage)
+                           VALUES (?, 'demo', ?, 0, '{}')""",
+                        (str(idx), f"2026-12-{day}T11:20:00+00:00"),
+                    ).lastrowid
+                    db.execute(
+                        """INSERT INTO feed_run_items (run_sequence, position, version_id, is_new)
+                           VALUES (?, 0, ?, 0)""",
+                        (seq, version),
+                    )
+            clear_runs("demo")
+            self.assertEqual(seen_history("demo"), {("hacker_news", "h1"): SeenInfo(shown=2)})
+
+    def test_reset_preserves_library_and_only_learns_from_new_activity(self) -> None:
+        domain = "ai-engineering"
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            item = _item()
+            run = save_run(domain, False, {}, [item])
+            save_run("other", False, {}, [item])
+            for action in ("open", "save"):
+                event = dict(
+                    id=str(uuid4()),
+                    action=action,
+                    surface="feed",
+                    position=1,
+                    run_id=run.id,
+                    item=item.model_dump(mode="json"),
+                )
+                client.post("/api/feed/feedback", json=event).raise_for_status()
+            client.post(RATINGS, json=_rating(item, run.id, "down", "off_topic")).raise_for_status()
+            self.assertEqual(client.delete("/api/feed/memory?domain=invalid").status_code, 404)
+            self.assertTrue(reaction_history(domain))
+            self.assertEqual(client.delete("/api/feed/memory").status_code, 204)
+            self.assertEqual(seen_history(domain), {("hacker_news", "h1"): SeenInfo(consumed=True)})
+            self.assertEqual(reaction_history(domain), [])
+            self.assertTrue(seen_history("other"))
+            self.assertEqual(len(list_runs(domain)), 1)
+            self.assertEqual(len(client.get("/api/feed/saved").json()), 1)
+            self.assertEqual(len(client.get(RATINGS).json()), 1)
+            client.post(
+                "/api/feed/feedback",
+                json={
+                    "id": str(uuid4()),
+                    "action": "unsave",
+                    "surface": "saved",
+                    "position": 1,
+                    "item": item.model_dump(mode="json"),
+                },
+            ).raise_for_status()
+            self.assertEqual(seen_history(domain), {})
+            fresh = save_run(domain, False, {}, [item])
+            self.assertEqual(seen_history(domain)[("hacker_news", "h1")], SeenInfo(shown=1))
+            client.post(RATINGS, json=_rating(item, fresh.id, "up", None)).raise_for_status()
+            self.assertEqual([r.kind for r in reaction_history(domain)], ["up"])
+            self.assertIn("0 opens, 1 ratings, and 0 saved", client.get("/api/feed/persona").text)

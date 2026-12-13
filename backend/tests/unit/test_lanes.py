@@ -7,7 +7,7 @@ from backend.config.domains import Lane, LaneWeights, QualityConfig
 from backend.model.content import ContentItem, ItemSignals, YouTubeStatistics
 from backend.model.history import SeenInfo
 from backend.model.sources import ContentType, Provider
-from backend.pipeline.lanes import RankingContext, allocate
+from backend.pipeline.lanes import RankingContext, _raw_engagement, allocate, shortlist
 from backend.pipeline.ranking import Candidate
 
 NOW = datetime(2026, 12, 11, tzinfo=UTC)
@@ -85,25 +85,24 @@ class GateTest(TestCase):
 
         self.assertCountEqual(titles(selected), ["Building agents in production", "Weekend vlog"])
 
-    def test_a_new_upload_skips_the_view_minimum_only_from_an_established_channel(self) -> None:
-        quality = QualityConfig(min_video_views=500, new_video_min_subscribers=100_000)
-
-        def video(key: str, subscribers: int | None) -> Candidate:
-            return candidate(
-                key,
-                key,
-                provider="youtube",
-                content_type="video",
-                days=0.2,
-                views=5,
-                signals=ItemSignals(subscribers=subscribers),
-            )
-
-        candidates = [video("big", 1_100_000), video("small", 4_380), video("hidden", None)]
-
-        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
-
-        self.assertEqual(titles(selected), ["big"])
+    def test_video_floor_applies_before_judging_and_selection_even_on_large_channels(self) -> None:
+        ctx = context([lane("feed", 10)], QualityConfig(min_video_views=500))
+        for followed in (None, "creator"):
+            for views in (None, 0, 36, 499, 500, 501):
+                with self.subTest(followed=followed, views=views):
+                    video = candidate(
+                        "clip",
+                        "AI agents",
+                        provider="youtube",
+                        content_type="video",
+                        days=0.2,
+                        views=views,
+                        followed=followed,
+                        signals=ItemSignals(subscribers=1_100_000),
+                    )
+                    expected = [video] if views is not None and views >= 500 else []
+                    self.assertEqual(shortlist([video], ctx, NOW), expected)
+                    self.assertEqual(allocate([video], ctx, NOW, {}), expected)
 
     def test_negative_terms_in_a_long_description_do_not_block_an_item(self) -> None:
         quality = QualityConfig(negatives=["crypto"])
@@ -131,9 +130,7 @@ class GateTest(TestCase):
 
         self.assertCountEqual(titles(selected), ["A long talk", "Unknown length"])
 
-    def test_old_discoveries_with_few_views_are_dropped_but_new_and_followed_ones_stay(
-        self,
-    ) -> None:
+    def test_view_floor_is_configurable_and_only_applies_to_youtube(self) -> None:
         quality = QualityConfig(min_video_views=500)
 
         def video(key: str, views: int, days: float, followed: str | None = None) -> Candidate:
@@ -156,7 +153,10 @@ class GateTest(TestCase):
 
         selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
 
-        self.assertCountEqual(titles(selected), ["popular", "brand-new", "followed"])
+        self.assertEqual(titles(selected), ["popular"])
+        post = candidate("news", "AI news")
+        self.assertEqual(allocate([post], context([lane("feed", 1)], quality), NOW, {}), [post])
+        self.assertEqual(len(allocate(candidates, context([lane("feed", 10)]), NOW, {})), 4)
 
     def test_only_shorts_and_clips_under_a_minute_are_dropped(self) -> None:
         quality = QualityConfig(min_video_seconds=60)
@@ -195,6 +195,24 @@ class GateTest(TestCase):
 
 
 class AllocationTest(TestCase):
+    def test_point_rates_and_totals_rank_stories_differently(self) -> None:
+        old = candidate("old", "Older", days=10, signals=ItemSignals(points=100))
+        fresh = candidate("fresh", "Fresh", days=1, signals=ItemSignals(points=50))
+        weights = LaneWeights(engagement=1.0)
+        news = context([lane("news", 2, weights=weights)])
+        evergreen = context([lane("learn", 2, weights=weights, engagement_basis="total")])
+
+        self.assertEqual(titles(allocate([old, fresh], news, NOW, {})), ["Fresh", "Older"])
+        self.assertEqual(titles(allocate([old, fresh], evergreen, NOW, {})), ["Older", "Fresh"])
+        self.assertEqual(_raw_engagement(old.item, NOW), (10.0, 100.0, None))
+
+    def test_points_use_elapsed_days_with_a_one_day_floor(self) -> None:
+        for signal in (ItemSignals(points=60), ItemSignals(discussion_points=60)):
+            for days, rate in ((2.5, 24), (1, 60), (0.1, 60), (0, 60)):
+                with self.subTest(signal=signal, days=days):
+                    entry = candidate("post", "Post", signals=signal, days=days)
+                    self.assertEqual(_raw_engagement(entry.item, NOW), (rate, 60, None))
+
     def test_the_scarcest_lane_fills_first(self) -> None:
         research = lane("research", 1, providers=["arxiv"])
         general = lane("general", 2)

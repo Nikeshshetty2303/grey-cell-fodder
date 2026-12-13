@@ -27,6 +27,22 @@ def _item(key: str, title: str) -> ContentItem:
 
 
 class PersonaTest(TestCase):
+    def test_failed_replacement_preserves_the_previous_file(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+        ):
+            refresh_persona("demo", "Demo", "Seed.", stated="Only papers.")
+            path = persona_path("demo")
+            original = path.read_bytes()
+            with (
+                patch.object(Path, "replace", side_effect=OSError("write failed")),
+                self.assertRaises(OSError),
+            ):
+                refresh_persona("demo", "Demo", "Seed.", stated="Only videos.")
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
     def test_the_seed_starts_the_file_and_the_readers_edits_survive(self) -> None:
         with (
             TemporaryDirectory() as tmp,
@@ -99,6 +115,11 @@ class PersonaTest(TestCase):
             self.assertIn("Patterns so far:\n- Sources you favour: x", activity)
             self.assertNotIn("Opened recently", activity)
             self.assertIn("Opens by source: YouTube 2", activity)
+            long_summary = refresh_persona(
+                "ai-engineering", "AI Engineering", "Seed.", patterns="x" * PERSONA_CHARS
+            )
+            self.assertLessEqual(len(long_summary), PERSONA_CHARS)
+            self.assertIn("Opens by source: YouTube 2", long_summary)
 
     def test_long_activity_is_trimmed_so_the_judge_reads_all_of_it(self) -> None:
         with (
@@ -175,8 +196,43 @@ class PersonaApiTest(TestCase):
             edited = client.put("/api/feed/persona", json={"stated": "Deep dives only."}).json()
 
             self.assertIn("clickbait or hype: (YouTube) Securing agents", edited["activity"])
-            for bad in (f"{LEARNED}\nforged", f"{STATED}\nforged", "x" * 2001):
+            path = persona_path("ai-engineering")
+            original = path.read_bytes()
+            for bad in (
+                f"{LEARNED}\nforged",
+                f"{STATED}\nforged",
+                f"Before\n{TOPICS}\nAfter",
+                "x" * 2001,
+            ):
                 self.assertEqual(
                     client.put("/api/feed/persona", json={"stated": bad}).status_code, 422
                 )
+                self.assertEqual(path.read_bytes(), original)
             self.assertEqual(client.get("/api/feed/persona?domain=nope").status_code, 404)
+
+    def test_full_size_settings_keep_every_topic_name_and_the_readers_text(self) -> None:
+        topics = [
+            {"name": f"{n:02}" + "n" * 78, "description": "d" * 160, "terms": ["t" * 120] * 20}
+            for n in range(20)
+        ]
+        stated = "s" * 2000
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            client.put(
+                "/api/feed/preferences", json={"revision": 0, "topics": topics}
+            ).raise_for_status()
+            view = client.put("/api/feed/persona", json={"stated": stated}).json()
+            text = persona_path("ai-engineering").read_text(encoding="utf-8")
+            self.assertLessEqual(len(text), PERSONA_CHARS)
+            self.assertEqual(view["stated"], stated)
+            self.assertIn(stated, text)
+            self.assertIn(view["topics"], text)
+            self.assertIn(view["activity"], text)
+            for topic in topics:
+                self.assertIn(topic["name"], view["topics"])
+            self.assertEqual(
+                client.get("/api/feed/preferences").json()["topics"][0]["terms"], topics[0]["terms"]
+            )

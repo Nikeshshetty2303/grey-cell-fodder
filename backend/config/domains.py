@@ -172,11 +172,8 @@ class QualityConfig(BaseModel):
     hype_patterns: list[str] = Field(default_factory=list, max_length=40)  # case-insensitive regex
     hype_drop: float = Field(default=0.5, gt=0, le=1)  # each matching pattern adds 0.35
     min_hn_points: int = Field(default=0, ge=0)
-    # Discoveries with fewer views than this are dropped. Followed ones stay.
+    # When enabled, every YouTube candidate needs a verified count at or above this floor.
     min_video_views: int = Field(default=0, ge=0)
-    # A video under a day old has had no time to collect views, so it may skip the view minimum
-    # when its channel has at least this many subscribers. 0 lets every new upload skip it.
-    new_video_min_subscribers: int = Field(default=0, ge=0)
     # Discoveries the judge rates below this fit are dropped. Followed ones only rank lower.
     min_discovery_fit: int = Field(default=2, ge=0, le=5)
     # Drop discovered items the judge calls intro level with little substance.

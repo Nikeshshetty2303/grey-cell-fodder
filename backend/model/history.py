@@ -1,7 +1,23 @@
+import re
 from dataclasses import dataclass
 from typing import Literal
 
 from .content import ContentItem
+
+_ARXIV_ID = re.compile(
+    r"(?:^|/|arxiv:)([0-9]{4}\.[0-9]{4,5})(?:v[0-9]+)?(?:\.pdf)?/?$", re.IGNORECASE
+)
+
+
+def history_key(provider: str, external_id: str, url: str) -> tuple[str, str]:
+    """Share repeat history across paper versions without changing archived item IDs."""
+    if provider in ("arxiv", "hf_papers"):
+        for value in (external_id, url):
+            match = _ARXIV_ID.search(value.split("?", 1)[0].split("#", 1)[0])
+            if match:
+                return "arxiv", match[1]
+    return provider, external_id
+
 
 # A rating's verdict or skip reason, or the save or open that stood in for one.
 ReactionKind = Literal[

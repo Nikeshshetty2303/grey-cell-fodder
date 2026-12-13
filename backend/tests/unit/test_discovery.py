@@ -22,6 +22,13 @@ def make_item(identifier: str, title: str, days: float = 0) -> ContentItem:
 
 
 class DiscoveryTest(TestCase):
+    def test_terms_and_titles_use_the_same_word_boundaries(self) -> None:
+        topics = {"Release": ["Open-weight  model"], "Empty": ["---", "  "]}
+        for title in ("Open-weight model", "OPEN WEIGHT MODEL", "open_weight—model!"):
+            self.assertEqual(matching_topics(title, topics), {"Release"})
+        for title in ("open weight models", "reopen-weight model", "---", ""):
+            self.assertEqual(matching_topics(title, topics), set())
+
     def test_matches_complete_words_and_punctuation(self) -> None:
         self.assertEqual(
             matching_topics("An inference-free KV-cache.", TOPICS), {"Model inference"}

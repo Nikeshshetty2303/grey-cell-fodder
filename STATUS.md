@@ -1,7 +1,7 @@
 # Status
 
-**Phase:** 0 — Fetch and display (no LLM)
-**Last updated:** 12 Dec 2026
+**Phase:** 0 — Fetch and display with intent lanes and an optional free judge (ADR 0023)
+**Last updated:** 13 Dec 2026
 
 ## Done
 
@@ -40,17 +40,35 @@
 - [x] Compact briefing screen: lane switcher with a purpose line per lane, a followed or discovered badge, labeled Useful, Skip, and Save actions, collapsed skipped items, and provider filters under "Sources & details"
 - [x] Lanes are defined by format, not source; ratings, saves, and opens now move source and topic scores; repeats count days shown, not runs; judged releases and news always go to What's new (ADR 0026)
 - [x] Persona activity lists each item once, starts with patterns learned from your ratings, and always fits what the judge reads (ADR 0027)
-- [x] Discovered videos under a day old need a 100k-subscriber channel to skip the view minimum; discoveries need judge fit 3 and are dropped when intro level and thin (ADR 0028)
+- [x] Discoveries need judge fit 3 and are dropped when intro level and thin (ADR 0028).
+      The early video exception was retired by ADR 0033.
+- [x] Healthy feeds survive failed targets and searches. Both POST routes report live source
+      counts and safe errors. The feed shows partial results and keeps the previous run on
+      empty or failed attempts ([ADR 0029](docs/decisions/0029-partial-runs.md)).
+- [x] Judge replies must identify a unique item in their batch. Both run routes reject
+      overlapping requests with HTTP 409. Persona edits are atomic, reserved headings are
+      rejected, and the judge sees every enabled topic name with API-sized preferences
+      ([ADR 0030](docs/decisions/0030-run-and-judgment-integrity.md)).
+- [x] Ranker `lanes-v3` uses points per day in rate lanes, matches hyphenated terms,
+      preserves configured candidate pools, and shares repeat history and new-item badges
+      across arXiv and HF paper versions ([ADR 0031](docs/decisions/0031-ranking-inputs.md)).
+
+- [x] Clear history preserves exposure days. Settings → Storage resets recommendation
+      memory per domain without clearing runs, ratings or bookmarks. Schema 8 backfills
+      available runs ([ADR 0032](docs/decisions/0032-recommendation-memory.md)).
+- [x] Ranker `lanes-v4` keeps current bookmarks out after reset without restoring old
+      preference signals. AI Engineering requires 500 verified YouTube views for every
+      channel and archives the selection count ([ADR 0033](docs/decisions/0033-recommendation-gates.md)).
 
 ## Next (in order)
 
-1. Use the feed for a week and rate items (👍 / 👎 with a reason). Then review the ratings and
-   tune lane weights, anchors, negatives, and thresholds in `backend/config/domains.json`
-2. Build an offline replay that scores ranking changes against your ratings (NDCG@10,
-   precision@10), then decide whether an LLM scorer for depth and topic fit is worth it
-3. Decide, for each gap in `docs/phase-0.md` §0, whether to build it now or defer it with an ADR:
-   live SSE progress, User-Agent with a contact email, HTTP retries and ETag cache, 👍 / 👎
-   feedback, raw payload storage, and metric snapshots
+1. Use the feed for a week and rate items. Build a deterministic candidate fixture before
+   tuning weights, anchors or thresholds. Evaluate ranking changes against ratings with
+   NDCG@10, precision@10 and label coverage.
+2. Review the remaining [13 Dec findings](docs/code-review-2026-12-13.md), including historical
+   judgments, filtered positions and the time budget for judging.
+3. Decide which remaining gaps in `docs/phase-0.md` §0 to build or defer, including live SSE
+   progress, a contact User-Agent, HTTP retries and ETag cache, raw payloads and metric snapshots.
 
 ## Open decisions
 
@@ -67,7 +85,7 @@
 - **Raw payload history (recommended).** Append-only `raw_payloads` table so payload history
   survives adapter changes; `items.raw` alone keeps only the latest copy.
 - **Run reproducibility (recommended).** `runs.config_hash` and `runs.ranker_version`. Current
-  runs store a `ranker_version` (default `phase0-v1`) but no config hash.
+  runs store `lanes-v4` as their ranker version but no config hash or full candidate pool.
 
 ## Notes
 

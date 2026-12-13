@@ -1,4 +1,4 @@
-import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, runRefresh } from "./api.js?v=sqlite-history";
+import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, resetMemory, runRefresh } from "./api.js?v=memory";
 import {
   loadRuns, saveDemoRun, clearRuns, loadRead, markRead, itemKey, getTheme, setTheme,
   DEFAULT_DOMAIN, loadDomain, saveDomain,
@@ -24,6 +24,7 @@ const ui = {
   buckets: $("buckets"), feedEmpty: $("feed-empty"), historyList: $("history-list"),
   historyEmpty: $("history-empty"), historyClear: $("history-clear"),
   historyStatus: $("history-status"),
+  memoryReset: $("memory-reset"), memoryStatus: $("memory-status"),
   historyAttempt: $("history-attempt"), historyAttemptDetails: $("history-attempt-details"),
   feedbackStatus: $("feedback-status"),
   savedView: $("view-saved"), savedList: $("saved-list"), savedEmpty: $("saved-empty"),
@@ -150,7 +151,7 @@ function paint() {
       ui.laneTabs.querySelector('[aria-pressed="true"]').focus();
     });
     renderLaneFeed(ui.buckets, lanes, state.lane, feedOptions);
-    ui.coverageNotes.replaceChildren(...coverageNotes(run.coverage ?? {}));
+    ui.coverageNotes.replaceChildren(...coverageNotes(run.coverage ?? {}), ...sourceNotes(run));
   } else if ((run.discover ?? run.discoverAI) && state.filter === "all") {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
   } else renderBuckets(ui.buckets, groups, feedOptions);
@@ -261,6 +262,23 @@ async function loadLibrary(domain) {
   }
 }
 
+function sourceWarning(result) {
+  const failures = Object.entries(result?.sourceStatus ?? {})
+    .filter(([, report]) => report.failed)
+    .map(([key, report]) => `${providerName(key)} (${report.failed} of ${report.attempts} failed, ${report.error})`);
+  return failures.length ? ` ${failures.join(" · ")}.` : "";
+}
+
+function sourceNotes(run) {
+  return Object.entries(run.sourceStatus ?? {}).map(([key, report]) => {
+    const note = document.createElement("p");
+    note.className = "sources-note";
+    note.textContent = `${providerName(key)} · ${report.fetched} fetched · ${report.shown} shown · ${report.duration_ms} ms`
+      + (report.failed ? ` · ${report.failed} of ${report.attempts} failed (${report.error})` : "");
+    return note;
+  });
+}
+
 function showStatus(text, kind = "info") {
   ui.status.replaceChildren();
   if (text) {
@@ -279,7 +297,8 @@ function openRun(id) {
   state.filter = "all";
   state.lane = "all";
   setMainState("done");
-  showStatus("");
+  const warning = sourceWarning(currentRun());
+  showStatus(warning ? `Partial results.${warning}` : "");
   paint();
   if (activeView.dataset.view === "feed") $("feed-title").focus();
   else location.hash = "feed";
@@ -289,11 +308,12 @@ async function run() {
   if (ui.run.disabled) return;
   state.running = true;
   state.emptyRun = null;
-  ui.run.disabled = true;
+  updateRunControl();
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;
   ui.runLabel.textContent = "Running";
   const hadRun = state.viewId !== null;
+  const previous = hadRun ? " Still showing the previous run." : "";
   setMainState("running");
   showStatus("Fetching from your sources…");
 
@@ -308,9 +328,12 @@ async function run() {
     const discover = ui.discovery.checked;
     if (discover) await waitForPreferences(domain);
     const result = await runRefresh(domain, sourceSettings(domain), discover);
+    const warning = sourceWarning(result);
     if (!result?.items.length) {
       state.emptyRun = result;
-      showStatus("No items returned. Check which providers and targets are active in Settings.", "error");
+      const empty = warning ? `No items to show from the sources that responded.${warning}`
+        : "No items returned. Check which providers and targets are active in Settings.";
+      showStatus(empty + previous, "error");
       setMainState(hadRun ? "done" : "idle");
       paint();
       return;
@@ -327,11 +350,12 @@ async function run() {
     state.filter = "all";
     state.lane = "all";
     const fresh = saved.items.filter((i) => i.isNew).length;
-    showStatus(fresh ? `Run complete. ${plural(fresh, "new item")} since the previous run.` : "Run complete.");
+    const summary = warning ? "Partial results." : "Run complete.";
+    showStatus(summary + (fresh ? ` ${plural(fresh, "new item")} since the previous run.` : "") + warning);
     setMainState("done");
     paint();
   } catch (err) {
-    showStatus(`Run failed. ${err.message}`, "error");
+    showStatus(`Run failed. ${err.message}${sourceWarning(err)}${previous}`, "error");
     setMainState(hadRun ? "done" : "idle");
   } finally {
     clearInterval(state.timer);
@@ -352,11 +376,13 @@ function updateDiscovery(enabled) {
 
 function updateRunControl() {
   ui.run.disabled = state.running || state.historyBusy || !state.preferencesReady;
+  ui.memoryReset.disabled = demoMode || ui.run.disabled;
 }
 
 async function changeDomain(domain) {
   const request = ++historyRequest;
   state.domain = domain;
+  ui.memoryStatus.textContent = "";
   state.emptyRun = null;
   state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
@@ -488,13 +514,34 @@ ui.hintDismiss.addEventListener("click", () => {
   ui.hint.hidden = true;
 });
 
+$("memory-controls").hidden = demoMode;
+ui.memoryReset.addEventListener("click", async () => {
+  if (demoMode || state.running || state.historyBusy) return;
+  if (!confirm("Reset recommendation memory for this domain? Future runs will ignore prior views, opens, saves and ratings. Your runs, bookmarks, ratings, read marks and settings stay. This cannot be undone.")) return;
+  state.historyBusy = true;
+  ui.domain.disabled = ui.historyClear.disabled = true;
+  updateRunControl();
+  ui.memoryStatus.textContent = "Resetting…";
+  try {
+    await resetMemory(state.domain);
+    ui.memoryStatus.textContent = "Memory reset. New activity will shape future runs.";
+  } catch (error) {
+    ui.memoryStatus.textContent = error instanceof TypeError ? "Could not confirm the reset. Check your connection." : error.message;
+  } finally {
+    state.historyBusy = false;
+    ui.domain.disabled = !Object.keys(domains).length;
+    ui.historyClear.disabled = false;
+    updateRunControl();
+  }
+});
+
 ui.historyClear.addEventListener("click", async () => {
   if (state.running || state.historyBusy) return;
-  if (!confirm("Clear run history for this domain? Saved items and read marks stay.")) return;
+  if (!confirm("Clear run history for this domain? Recommendation memory, saved items, ratings and read marks stay.")) return;
   state.historyBusy = true;
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;
-  ui.run.disabled = true;
+  updateRunControl();
   try {
     if (!demoMode) await deleteRunHistory(state.domain);
     clearRuns(state.domain, demoMode);

@@ -1,4 +1,3 @@
-import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -6,7 +5,7 @@ from typing import Self
 
 from ..config.domains import Lane, LaneWeights, QualityConfig
 from ..model.content import ContentItem
-from ..model.history import SeenInfo
+from ..model.history import SeenInfo, history_key
 from ..model.judgment import Judgment
 from .affinity import Preferences
 from .quality import hype_score, percentiles, repeat_penalty, term_matches
@@ -103,16 +102,7 @@ def _depth_penalty(depth: str, ctx: RankingContext) -> float:
     return base
 
 
-def _new_from_established_channel(item: ContentItem, quality: QualityConfig, now: datetime) -> bool:
-    if (now - item.published_at).days >= 1:
-        return False
-    if not quality.new_video_min_subscribers:
-        return True
-    subscribers = item.signals.subscribers if item.signals else None
-    return subscribers is not None and subscribers >= quality.new_video_min_subscribers
-
-
-def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry | None:
+def _prepare(candidate: Candidate, ctx: RankingContext) -> _Entry | None:
     """Apply the gates. Returns None when the item should not be shown at all."""
     quality = ctx.quality
     item = candidate.item
@@ -125,21 +115,15 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
     duration = item.signals.duration_seconds if item.signals else None
     if duration is not None and duration < quality.min_video_seconds:
         return None
-    repeat = repeat_penalty(
-        ctx.history.get((item.provider, item.external_id)), quality.max_repeat_views
-    )
+    key = history_key(item.provider, item.external_id, str(item.url))
+    repeat = repeat_penalty(ctx.history.get(key), quality.max_repeat_views)
     if repeat is None:
         return None
 
-    views = item.youtube_statistics.view_count if item.youtube_statistics else None
-    if (
-        not followed
-        and quality.min_video_views
-        and views is not None
-        and views < quality.min_video_views
-        and not _new_from_established_channel(item, quality, now)
-    ):
-        return None
+    if item.provider == "youtube" and quality.min_video_views:
+        views = item.youtube_statistics.view_count if item.youtube_statistics else None
+        if views is None or views < quality.min_video_views:
+            return None
 
     # A lab blog's descriptions always mention AI, so judge a curated source by its title.
     anchor_text = item.title if curated else text
@@ -200,19 +184,20 @@ def _prepare(candidate: Candidate, ctx: RankingContext, now: datetime) -> _Entry
 
 def _raw_engagement(item: ContentItem, now: datetime) -> tuple[float, float, float | None] | None:
     """Per-day rate, total, and like ratio, from points or YouTube stats."""
+    # Avoid extrapolating a few minutes of attention into a full day's engagement.
+    days = max(1.0, (now - item.published_at).total_seconds() / 86_400)
     signals = item.signals
     points = signals.points if signals and signals.points is not None else None
     if points is None and signals and signals.discussion_points is not None:
         points = signals.discussion_points
     if points is not None:
-        return float(points), float(points), None
+        return points / days, float(points), None
     stats = item.youtube_statistics
     views = stats.view_count if stats else None
     if stats is None or views is None:
         return None
     # A like ratio from a handful of views says nothing, so it needs some audience.
     ratio = stats.like_count / views if stats.like_count is not None and views >= 1000 else None
-    days = max(1.0, (now - item.published_at).total_seconds() / 86_400)
     return views / days, float(views), ratio
 
 
@@ -315,28 +300,17 @@ def _fill(
 
 
 POINTS_LABEL = {"hacker_news": "points on Hacker News", "hf_papers": "upvotes on Hugging Face"}
-_ARXIV_ID = re.compile(r"\d{4}\.\d{4,5}")
-
-
-def _paper_id(item: ContentItem) -> str | None:
-    if item.provider not in ("arxiv", "hf_papers"):
-        return None
-    found = _ARXIV_ID.search(item.external_id) or _ARXIV_ID.search(str(item.url))
-    return found.group(0) if found else None
 
 
 def _drop_duplicate_papers(entries: list[_Entry]) -> list[_Entry]:
     """One paper can arrive from arXiv and Hugging Face. Keep the one with upvotes."""
-    best: dict[str, _Entry] = {}
+    best: dict[tuple[str, str], _Entry] = {}
     for entry in entries:
-        key = _paper_id(entry.candidate.item)
-        if key is not None and (key not in best or entry.candidate.item.provider == "hf_papers"):
+        item = entry.candidate.item
+        key = history_key(item.provider, item.external_id, str(item.url))
+        if key not in best or item.provider == "hf_papers":
             best[key] = entry
-    return [
-        entry
-        for entry in entries
-        if (key := _paper_id(entry.candidate.item)) is None or best[key] is entry
-    ]
+    return list(best.values())
 
 
 def _source_name(entry: _Entry, ctx: RankingContext, *, curated: bool) -> str | None:
@@ -358,6 +332,10 @@ def _reasons(entry: _Entry, ctx: RankingContext) -> list[str]:
     else:
         reasons = [f"Discovery · {item.discovery_topic}" if item.discovery_topic else "Discovery"]
     label = POINTS_LABEL.get(item.provider)
+    if item.provider == "youtube" and item.youtube_statistics:
+        views = item.youtube_statistics.view_count
+        if views is not None:
+            reasons.append(f"{views:,} views at selection")
     if label and item.signals and item.signals.points is not None:
         reasons.append(f"{item.signals.points:,} {label}")
     elif item.signals and item.signals.discussion_points:
@@ -372,7 +350,7 @@ def _scored(
 ) -> dict[str, list[_Entry]]:
     """Gate the candidates and score every survivor for each lane it may enter."""
     entries = _drop_duplicate_papers(
-        [entry for candidate in candidates if (entry := _prepare(candidate, ctx, now))]
+        [entry for candidate in candidates if (entry := _prepare(candidate, ctx))]
     )
     _apply_engagement(entries, now)
     eligible: dict[str, list[_Entry]] = {}

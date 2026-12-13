@@ -19,6 +19,13 @@ export async function deleteRunHistory(domain) {
   if (!response.ok) throw new Error("Could not clear run history on the server.");
 }
 
+export async function resetMemory(domain) {
+  const response = await fetch(`/api/feed/memory?${new URLSearchParams({ domain })}`, { method: "DELETE" });
+  if (!response.ok) throw new Error(response.status === 409
+    ? "Wait for the feed run to finish, then try again."
+    : "Could not confirm the reset. Try again.");
+}
+
 export async function runRefresh(domain, settings, discover) {
   if (demoMode) return { items: await demoRefresh(), coverage: {} };
 
@@ -33,12 +40,15 @@ export async function runRefresh(domain, settings, discover) {
   } catch {
     throw new Error("Can't reach the backend. Check that the server is running.");
   }
+  const sourceStatus = JSON.parse(res.headers.get("X-Source-Status") || "{}");
   if (!res.ok) {
     let detail = "";
     try { detail = (await res.json()).detail; } catch { /* body wasn't JSON */ }
-    throw new Error(typeof detail === "string" && detail ? detail : `The server returned ${res.status}.`);
+    const error = new Error(typeof detail === "string" && detail ? detail : `The server returned ${res.status}.`);
+    error.sourceStatus = sourceStatus;
+    throw error;
   }
-  return res.json();
+  return { ...((await res.json()) ?? { items: [] }), sourceStatus };
 }
 
 // ---- demo data (only used with ?demo) ----

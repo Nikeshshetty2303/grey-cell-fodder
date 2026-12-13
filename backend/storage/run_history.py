@@ -6,11 +6,13 @@ from uuid import uuid4
 from pydantic import AwareDatetime, BaseModel, Field
 
 from ..model.content import ContentItem
+from ..model.history import history_key
 from ..model.judgment import RUBRIC_VERSION, Judgment
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
+from .seen import stored_history_key
 
-RANKER_VERSION = "lanes-v2"
+RANKER_VERSION = "lanes-v4"
 
 
 class RunItem(ContentItem):
@@ -65,9 +67,10 @@ def save_run(
             "SELECT MAX(sequence) FROM feed_runs WHERE domain = ?", (domain,)
         ).fetchone()[0]
         previous_items = {
-            (row["provider"], row["external_id"])
+            stored_history_key(row)
             for row in db.execute(
-                """SELECT i.provider, i.external_id
+                """SELECT i.provider, i.external_id,
+                          CASE WHEN i.provider IN ('arxiv', 'hf_papers') THEN v.content END AS paper
                    FROM feed_run_items ri
                    JOIN feed_item_versions v ON v.id = ri.version_id
                    JOIN feed_items i ON i.id = v.item_id
@@ -99,9 +102,15 @@ def save_run(
             ),
         ).lastrowid
         for position, item in enumerate(items):
-            key = (item.provider, item.external_id)
+            key = history_key(item.provider, item.external_id, str(item.url))
             is_new = previous is not None and key not in previous_items
             _, version_id = store_item_version(db, item)
+            paper_url = str(item.url) if item.provider in ("arxiv", "hf_papers") else ""
+            db.execute(
+                """INSERT INTO feed_exposures (domain, provider, external_id, paper_url, shown_day)
+                   VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING""",
+                (domain, item.provider, item.external_id, paper_url, run.at.date().isoformat()),
+            )
             db.execute(
                 """INSERT INTO feed_run_items
                    (run_sequence, position, version_id, is_new, lane, reasons)

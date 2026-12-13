@@ -3,12 +3,13 @@ import json
 import logging
 import os
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 
 import httpx
 from dotenv import load_dotenv
-from pydantic import ValidationError
 
 from ..config.domains import (
     DEFAULT_DOMAIN,
@@ -51,6 +52,62 @@ MAX_TARGET_FETCH = 50
 # Articles have no engagement of their own, so their Hacker News threads stand in for it.
 ARTICLE_PROVIDERS = frozenset({"blogs", "substack"})
 
+# Adapters parse third-party JSON and feeds, and can also report missing configuration.
+FETCH_ERRORS = (
+    httpx.HTTPError,
+    httpx.InvalidURL,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    OverflowError,
+    RuntimeError,
+)
+
+
+@dataclass
+class SourceReport:
+    attempts: int = 0
+    failed: int = 0
+    fetched: int = 0
+    shown: int = 0
+    duration_ms: int = 0
+    error: str | None = None
+
+    @property
+    def status(self) -> str:
+        if not self.failed:
+            return "ok"
+        return "failed" if self.failed == self.attempts else "partial"
+
+    async def fetch(self, request: Awaitable[list[ContentItem]]) -> list[ContentItem] | None:
+        """None means a failed target. An empty list is a successful fetch."""
+        try:
+            items = await request
+        except FETCH_ERRORS as exc:
+            # These usually mean an adapter bug rather than a bad feed, so keep the traceback.
+            if isinstance(exc, TypeError | AttributeError | LookupError):
+                logger.warning("Unexpected %s in an adapter", type(exc).__name__, exc_info=True)
+            # Exception messages can contain URLs with API keys.
+            if isinstance(exc, httpx.HTTPStatusError):
+                reason = f"HTTP {exc.response.status_code}"
+            elif isinstance(exc, httpx.TimeoutException):
+                reason = "timeout"
+            elif isinstance(exc, httpx.HTTPError | RuntimeError):
+                reason = "unavailable"
+            else:
+                reason = "invalid response"
+            self.record_failure(reason)
+            return None
+        self.attempts += 1
+        self.fetched += len(items)
+        return items
+
+    def record_failure(self, reason: str) -> None:
+        self.attempts += 1
+        self.failed += 1
+        self.error = reason if self.error in (None, reason) else "multiple errors"
+
 
 def load_sources(profile: DomainProfile | None = None) -> list[Source]:
     if profile is None:
@@ -84,22 +141,23 @@ FETCHERS: dict[str, TargetFetcher] = {
 
 
 async def _fetch_saved_targets(
-    source: Source, client: httpx.AsyncClient
+    source: Source, client: httpx.AsyncClient, report: SourceReport
 ) -> list[tuple[str, list[ContentItem]]]:
     fetcher = FETCHERS[source.name]
     targets = [target for target in source.targets if target.enabled]
-    # Fetch enough candidates to fill the provider when it has only one active target.
-    budget = min(MAX_TARGET_FETCH, max(10, source.display_limit or MAX_TARGET_FETCH))
-    batches = await asyncio.gather(
-        *(
-            fetcher(
-                target.model_copy(update={"fetch_limit": budget}),
-                client,
-            )
-            for target in targets
-        )
-    )
-    return [(target.id, batch) for target, batch in zip(targets, batches, strict=True)]
+
+    async def fetch(target: SourceTarget) -> list[ContentItem] | None:
+        # A wide display may need more candidates, but a narrow one must not shrink the pool.
+        budget = max(10, target.fetch_limit, source.display_limit or MAX_TARGET_FETCH)
+        request = target.model_copy(update={"fetch_limit": min(MAX_TARGET_FETCH, budget)})
+        return await report.fetch(fetcher(request, client))
+
+    batches = await asyncio.gather(*(fetch(target) for target in targets))
+    return [
+        (target.id, batch)
+        for target, batch in zip(targets, batches, strict=True)
+        if batch is not None
+    ]
 
 
 async def _fetch_discovery(
@@ -108,18 +166,15 @@ async def _fetch_discovery(
     client: httpx.AsyncClient,
     now: datetime,
     quality: QualityConfig,
+    report: SourceReport,
 ) -> list[tuple[ContentItem, str]]:
     if source.name == "substack":
         key = tavily_api_key() if tavily_search_enabled() else None
         if not searches or not key:
             return []
         first = searches[0]
-        try:
-            items = await search_substack(first.query, client, key, now)
-        except (httpx.HTTPError, ValidationError):
-            logger.warning("Public Substack discovery failed. Continuing with selected sources.")
-            return []
-        return [(item, first.topic) for item in items]
+        items = await report.fetch(search_substack(first.query, client, key, now))
+        return [(item, first.topic) for item in items or []]
     targets = [
         SourceTarget(
             id="discovery",
@@ -133,26 +188,30 @@ async def _fetch_discovery(
     ]
 
     async def fetch(target: SourceTarget) -> list[tuple[ContentItem, str]]:
-        try:
-            items = await FETCHERS[source.name](target, client)
-        except httpx.HTTPError:
-            logger.warning("Discovery fetch failed for %s: %s", source.name, target.name)
-            return []
-        return [(item, target.name) for item in items]
+        items = await report.fetch(FETCHERS[source.name](target, client))
+        return [(item, target.name) for item in items or []]
 
     batches = await asyncio.gather(*(fetch(target) for target in targets))
     return [candidate for batch in batches for candidate in batch]
 
 
-async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncClient) -> None:
-    """Fetch stats and duration for every YouTube candidate, because ranking needs them."""
+async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncClient) -> bool:
+    """Fetch stats and duration for every YouTube candidate. False when the details call failed."""
     api_key = os.getenv("YOUTUBE_API_KEY")
     video_ids = [c.item.external_id for c in candidates if c.item.provider == "youtube"]
     if not api_key or not video_ids:
-        return
-    details = await fetch_youtube_details(video_ids, client, api_key)
+        return True
+    try:
+        details = await fetch_youtube_details(video_ids, client, api_key)
+    except FETCH_ERRORS:
+        logger.warning("YouTube details unavailable. Ranking with the original video metadata.")
+        return False
     channels = [found.channel_id for found in details.values() if found.channel_id]
-    subscribers = await fetch_channel_subscribers(channels, client, api_key) if channels else {}
+    try:
+        subscribers = await fetch_channel_subscribers(channels, client, api_key) if channels else {}
+    except FETCH_ERRORS:
+        logger.warning("YouTube subscriber counts unavailable.")
+        subscribers = {}
     for candidate in candidates:
         found = details.get(candidate.item.external_id)
         if candidate.item.provider == "youtube" and found:
@@ -163,6 +222,7 @@ async def _add_youtube_details(candidates: list[Candidate], client: httpx.AsyncC
                 author=found.channel_title,
                 subscribers=subscribers.get(found.channel_id or ""),
             )
+    return True
 
 
 async def _add_discussions(candidates: list[Candidate], client: httpx.AsyncClient) -> None:
@@ -172,7 +232,7 @@ async def _add_discussions(candidates: list[Candidate], client: httpx.AsyncClien
         async with limit:
             try:
                 found = await find_discussion(str(candidate.item.url), client)
-            except (httpx.HTTPError, ValueError):
+            except FETCH_ERRORS:
                 return
         if found:
             points, comments = found
@@ -189,7 +249,11 @@ async def _transcripts(items: list[ContentItem]) -> dict[str, str]:
 
     async def one(item: ContentItem) -> tuple[str, str | None]:
         async with limit:
-            text = await asyncio.to_thread(fetch_transcript, item.external_id, TRANSCRIPT_CHARS)
+            try:
+                text = await asyncio.to_thread(fetch_transcript, item.external_id, TRANSCRIPT_CHARS)
+            except FETCH_ERRORS:
+                logger.warning("YouTube transcript unavailable. Using the description.")
+                text = None
         return item.external_id, text
 
     pairs = await asyncio.gather(*(one(item) for item in items))
@@ -257,6 +321,7 @@ async def refresh_feed(
     ranking: RankingContext | None = None,
     judge: JudgeRun | None = None,
     usage: RunUsage | None = None,
+    reports: dict[str, SourceReport] | None = None,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
     load_dotenv()
     queries = (
@@ -294,6 +359,8 @@ async def refresh_feed(
             raise RuntimeError(f"No fetcher registered for {source.name}.")
 
     followed: dict[str, set[str]] = {}
+    if reports is None:
+        reports = {}
     youtube_found: dict[str, tuple[ContentItem, YouTubeCandidate]] = {}
     youtube_followed_ids: set[str] = set()
 
@@ -301,10 +368,17 @@ async def refresh_feed(
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, event_hooks=hooks) as client:
 
         async def pool(source: Source) -> list[Candidate]:
+            start = monotonic()
+            report = SourceReport()
+            reports[source.name] = report
             if source.name == "youtube" and youtube_search is not None:
+
+                async def search(target: SourceTarget) -> list[ContentItem] | None:
+                    return await report.fetch(FETCHERS["youtube"](target, client))
+
                 usual, found = await asyncio.gather(
-                    _fetch_saved_targets(source, client),
-                    collect_candidates(youtube_search, FETCHERS["youtube"], client),
+                    _fetch_saved_targets(source, client, report),
+                    collect_candidates(youtube_search, search),
                 )
                 youtube_found.update(found)
                 youtube_followed_ids.update(
@@ -314,12 +388,21 @@ async def refresh_feed(
                 preserve_order = True
             else:
                 usual, discoveries = await asyncio.gather(
-                    _fetch_saved_targets(source, client),
+                    _fetch_saved_targets(source, client, report),
                     _fetch_discovery(
-                        source, queries.get(source.name, []), client, now, ranking.quality
+                        source, queries.get(source.name, []), client, now, ranking.quality, report
                     ),
                 )
                 preserve_order = False
+            report.duration_ms = round((monotonic() - start) * 1000)
+            if report.failed:
+                logger.warning(
+                    "%s: %d/%d fetches failed (%s)",
+                    source.name,
+                    report.failed,
+                    report.attempts,
+                    report.error,
+                )
             followed[source.name] = {target for target, items in usual if items}
             # Nothing is cut here: engagement is only known once stats arrive, and the lane
             # stage needs every candidate to compare them.
@@ -329,12 +412,20 @@ async def refresh_feed(
 
         batches = await asyncio.gather(*(pool(source) for source in enabled))
         candidates = [candidate for batch in batches for candidate in batch]
-        await _add_youtube_details(candidates, client)
+        gates = ranking
+        if not await _add_youtube_details(candidates, client):
+            # No video can prove its views, so one failed call must not empty the YouTube lane.
+            reports["youtube"].record_failure("view counts unavailable")
+            gates = replace(
+                ranking, quality=ranking.quality.model_copy(update={"min_video_views": 0})
+            )
         caps: dict[str, int | None] = {source.name: source.display_limit for source in enabled}
         if judge is not None:
-            await _judge(candidates, ranking, judge, client, now, caps)
+            await _judge(candidates, gates, judge, client, now, caps)
 
-    selected = allocate(candidates, ranking, now, caps)
+    selected = allocate(candidates, gates, now, caps)
+    for candidate in selected:
+        reports[candidate.item.provider].shown += 1
 
     if youtube_search is not None:
         shown_ids = {c.item.external_id for c in selected if c.item.provider == "youtube"}
