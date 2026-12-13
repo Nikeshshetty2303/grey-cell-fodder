@@ -1,4 +1,4 @@
-// Settings → Usage: what each service allows, how much is used, and when it resets.
+// Activity → Usage: what each service allows, how much is used, and when it resets.
 
 const STATUS = { warn: "Running low", unavailable: "Unavailable", untracked: "No limit" };
 
@@ -28,15 +28,14 @@ function card(entry) {
 
   if (Number.isInteger(entry.used) && Number.isInteger(entry.limit) && entry.limit > 0) {
     const share = Math.min(1, entry.used / entry.limit);
-    const bar = node("div", "usage-bar");
+    const percent = `${Math.round(share * 100)}%`;
+    const bar = node("div", "usage-ring", percent);
+    bar.style.setProperty("--share", percent);
     bar.setAttribute("role", "meter");
     bar.setAttribute("aria-label", entry.label);
     bar.setAttribute("aria-valuemin", "0");
     bar.setAttribute("aria-valuemax", String(entry.limit));
     bar.setAttribute("aria-valuenow", String(entry.used));
-    const fill = node("i");
-    fill.style.width = `${Math.max(share * 100, entry.used ? 2 : 0)}%`;
-    bar.append(fill);
     const prefix = entry.estimated ? "About " : "";
     article.append(
       bar,

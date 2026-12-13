@@ -72,7 +72,7 @@ def record_rating(domain: str, rating: Rating) -> None:
 
 
 def list_ratings(domain: str) -> list[RatedItem]:
-    """The latest verdict for each rated item in a domain."""
+    """The latest verdict for each item rated since the domain's memory was last reset."""
     with database() as db:
         return [
             RatedItem(
@@ -83,14 +83,14 @@ def list_ratings(domain: str) -> list[RatedItem]:
             )
             for row in db.execute(
                 """SELECT i.provider, i.external_id, r.verdict, r.reason
-                   FROM feed_ratings r
+                   FROM memory_ratings r
                    JOIN feed_item_versions v ON v.id = r.version_id
                    JOIN feed_items i ON i.id = v.item_id
-                   WHERE r.domain = ? AND r.rowid = (
-                       SELECT r2.rowid FROM feed_ratings r2
+                   WHERE r.domain = ? AND r.event_order = (
+                       SELECT r2.event_order FROM memory_ratings r2
                        JOIN feed_item_versions v2 ON v2.id = r2.version_id
                        WHERE r2.domain = r.domain AND v2.item_id = v.item_id
-                       ORDER BY r2.at DESC, r2.rowid DESC LIMIT 1)""",
+                       ORDER BY r2.at DESC, r2.event_order DESC LIMIT 1)""",
                 (domain,),
             )
         ]

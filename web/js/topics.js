@@ -1,4 +1,4 @@
-import { loadPreferences, setTopics } from "./source-preferences.js?v=topics";
+import { loadPreferences, setTopics } from "./source-preferences.js?v=quiet";
 
 const form = document.getElementById("topic-form");
 const editor = document.getElementById("topic-editor");

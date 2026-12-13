@@ -51,6 +51,10 @@ export function clearRuns(domain, demo = false) {
 }
 
 export function loadRead() { return new Set(load(READ_KEY, [])); }
+export function clearRead(set) {
+  set.clear();
+  save(READ_KEY, []);
+}
 export function markRead(set, key) {
   set.add(key);
   save(READ_KEY, [...set].slice(-MAX_READ));

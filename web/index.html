@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=topics">
+  <link rel="stylesheet" href="styles.css?v=tidy">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
@@ -44,7 +44,7 @@
         </a>
         <a href="#history" data-route="history">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 1 2.3 5.8M3.5 6.5V12H9m3-5v5l3 2"/></svg>
-          <span>Run history</span>
+          <span>Activity</span>
         </a>
       </nav>
     </aside>
@@ -127,12 +127,10 @@
             <p class="page-meta" id="settings-domain"></p>
           </div>
         </div>
-        <nav class="settings-sections" aria-label="Settings sections">
+        <nav class="section-tabs" aria-label="Settings sections">
             <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources &amp; limits</button>
             <button type="button" class="chip" aria-controls="settings-topics" aria-pressed="false">Topics</button>
             <button type="button" class="chip" aria-controls="settings-persona" aria-pressed="false">Persona</button>
-            <button type="button" class="chip" aria-controls="settings-usage" aria-pressed="false">Usage</button>
-            <button type="button" class="chip" aria-controls="settings-storage" aria-pressed="false">Storage</button>
           </nav>
           <section id="settings-sources" aria-label="Sources and limits">
             <p class="sources-note">Each provider’s switch and item limit apply to saved targets and discoveries together.</p>
@@ -203,7 +201,40 @@
             <pre id="persona-activity" class="persona-activity"></pre>
             <p id="persona-updated" class="sources-note"></p>
           </section>
-          <section id="settings-usage" aria-label="Usage" hidden>
+      </section>
+
+      <section id="view-history" data-view="history" aria-labelledby="history-title" hidden>
+        <div class="page-head">
+          <h1 id="history-title" tabindex="-1">Activity</h1>
+        </div>
+        <nav class="section-tabs" aria-label="Activity sections">
+          <button type="button" class="chip" aria-controls="activity-runs" aria-pressed="true">Runs</button>
+          <button type="button" class="chip" aria-controls="activity-usage" aria-pressed="false">Usage</button>
+        </nav>
+        <section id="activity-runs" aria-label="Runs">
+          <p class="status sources-note" id="history-status" role="status"></p>
+          <section id="history-attempt" aria-labelledby="history-attempt-title" hidden>
+            <h2 id="history-attempt-title">Latest attempt returned no items</h2>
+            <div id="history-attempt-details"></div>
+          </section>
+          <ol class="history-list" id="history-list"></ol>
+          <div class="empty-state" id="history-empty" hidden>
+            <h2>No runs yet</h2>
+            <p>After your first run, you can return here to revisit its results.</p>
+          </div>
+          <div class="manage">
+            <div class="manage-row">
+              <p><strong>Run history</strong> Removes the runs listed here. What the app remembers about your reading stays.</p>
+              <button type="button" class="sources-button" id="history-clear" disabled>Clear history</button>
+            </div>
+            <div class="manage-row" id="memory-controls" hidden>
+              <p><strong>Recommendation memory</strong> Forgets what you have seen, opened and rated, so those items can appear again. Bookmarks stay.</p>
+              <button type="button" class="sources-button" id="memory-reset" disabled>Reset memory</button>
+            </div>
+            <p class="sources-note" id="memory-status" role="status"></p>
+          </div>
+        </section>
+          <section id="activity-usage" aria-label="Usage" hidden>
             <div class="usage-head">
               <p class="sources-note">What each service allows, how much is used, and when it resets.</p>
               <button type="button" class="sources-button" id="usage-refresh">Refresh</button>
@@ -211,41 +242,6 @@
             <p id="usage-status" class="sources-note" role="status"></p>
             <div id="usage-cards" class="usage-cards"></div>
           </section>
-          <section id="settings-storage" aria-label="Storage" hidden>
-            <div id="memory-controls" hidden>
-              <h2 class="settings-subhead">Recommendation memory</h2>
-              <p class="sources-note">Clearing run history keeps your recommendations personalized. Reset memory to let previously shown, opened, saved or rated items appear again in this domain.</p>
-              <button type="button" class="sources-button" id="memory-reset" disabled>Reset recommendation memory</button>
-              <p class="sources-note" id="memory-status" role="status"></p>
-            </div>
-            <dl class="settings-details">
-              <dt>Browser storage</dt>
-              <dd>Read marks, theme, and older browser-only runs are available in this browser. Session targets last until you reload.</dd>
-              <dt>Database</dt>
-              <dd>Run history, saved items, feedback, and source settings are stored in SQLite for each domain.</dd>
-              <dt>Persona</dt>
-              <dd>Your preferences live in <code>backend/data/persona/&lt;domain&gt;.md</code>. Edit them under Settings → Persona, or in the file.</dd>
-              <dt>Judging</dt>
-              <dd>Free OpenRouter models read the likeliest items: up to 6 requests a run and 40 a day. Each item is judged once and the result is kept.</dd>
-            </dl>
-          </section>
-      </section>
-
-      <section id="view-history" data-view="history" aria-labelledby="history-title" hidden>
-        <div class="page-head">
-          <h1 id="history-title" tabindex="-1">Run history</h1>
-          <button class="text-btn" id="history-clear" type="button" hidden>Clear history</button>
-        </div>
-        <p class="status sources-note" id="history-status" role="status"></p>
-        <section id="history-attempt" aria-labelledby="history-attempt-title" hidden>
-          <h2 id="history-attempt-title">Latest attempt returned no items</h2>
-          <div id="history-attempt-details"></div>
-        </section>
-        <ol class="history-list" id="history-list"></ol>
-        <div class="empty-state" id="history-empty" hidden>
-          <h2>No runs yet</h2>
-          <p>After your first run, you can return here to revisit its results.</p>
-        </div>
       </section>
     </main>
   </div>
@@ -273,7 +269,7 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=memory"></script>
+  <script type="module" src="js/app.js?v=tidy"></script>
   <script type="module" src="js/ambient-neurons.js"></script>
 </body>
 </html>

@@ -30,6 +30,11 @@ export async function loadRatings(domain) {
   }
 }
 
+// After a memory reset the server no longer counts earlier ratings, so drop the cached copy.
+export function forgetRatings(domain) {
+  ratings.delete(domain);
+}
+
 export async function sendRating(domain, item, verdict, reason, context) {
   if (!demoMode) {
     const response = await fetch(`/api/feed/ratings?${new URLSearchParams({ domain })}`, {

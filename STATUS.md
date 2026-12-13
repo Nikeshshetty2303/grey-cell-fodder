@@ -59,6 +59,17 @@
 - [x] Ranker `lanes-v4` keeps current bookmarks out after reset without restoring old
       preference signals. AI Engineering requires 500 verified YouTube views for every
       channel and archives the selection count ([ADR 0033](docs/decisions/0033-recommendation-gates.md)).
+- [x] Short, calm motion: cards arrive on a new run, lane or filter, skipped items ease closed,
+      Useful and Save pop, views and Settings tabs fade, and Run breathes while running. Off under
+      reduced motion; repaints do not replay it (`web/js/motion.js`)
+- [x] Visual pass: softer surfaces, frosted navigation, sliding segmented lanes and Settings tabs,
+      theme crossfade, usage rings. Same palette
+- [x] Run history is now Activity (Runs and Usage). Clear history and Reset memory sit under the
+      runs. Settings keeps Sources, Topics and Persona.
+      Sources groups arXiv with HF Papers (Papers) and Substack with Blogs (Articles)
+- [x] From 1500px wide the layout grows to 1240px, with slightly larger item text
+- [x] A memory reset also hides earlier ratings and read marks ([ADR 0034](docs/decisions/0034-reset-clears-what-you-see.md))
+- [x] Lanes are a grid of equal cards, each with its source's logo (`web/logos/`)
 
 ## Next (in order)
 

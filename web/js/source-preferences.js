@@ -6,11 +6,18 @@ const status = document.getElementById("preferences-status");
 const statusText = document.getElementById("preferences-message");
 const retry = document.getElementById("preferences-retry");
 let activeDomain;
+let slow;
 
 function paintStatus(domain, entry) {
   if (domain !== activeDomain) return;
-  statusText.textContent = entry.error || (entry.saving ? "Saving source settings…" : "");
-  status.hidden = !statusText.textContent;
+  clearTimeout(slow);
+  const show = (text) => {
+    statusText.textContent = text;
+    status.hidden = !text;
+  };
+  show(entry.error ?? "");
+  // Most saves finish at once, so only a slow one is worth mentioning.
+  if (entry.saving && !entry.error) slow = setTimeout(() => show("Saving source settings…"), 700);
   retry.hidden = !entry.pending || entry.saving || entry.conflict;
 }
 

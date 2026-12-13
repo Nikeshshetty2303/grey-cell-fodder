@@ -1,20 +1,21 @@
 import { demoMode, fetchDomains, fetchRunHistory, deleteRunHistory, resetMemory, runRefresh } from "./api.js?v=memory";
 import {
-  loadRuns, saveDemoRun, clearRuns, loadRead, markRead, itemKey, getTheme, setTheme,
+  loadRuns, saveDemoRun, clearRuns, loadRead, markRead, clearRead, itemKey, getTheme, setTheme,
   DEFAULT_DOMAIN, loadDomain, saveDomain,
-} from "./store.js?v=sqlite-preferences";
+} from "./store.js?v=reset";
 import {
   groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
   renderLaneFeed, renderLaneTabs, laneGroups, coverageNotes, renderSavedFeed,
   updateSaveButton, retrievalDetails,
-} from "./render.js?v=judge";
+} from "./render.js?v=tidy";
+import { enter, pop, segmented, crossfade } from "./motion.js?v=visuals";
 import { providerName, runTime, plural } from "./format.js?v=sources";
-import { showSources, sourceSettings } from "./sources.js?v=sources";
-import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=topics";
-import { showTopics } from "./topics.js?v=topics";
+import { showSources, sourceSettings } from "./sources.js?v=grouped";
+import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=quiet";
+import { showTopics } from "./topics.js?v=quiet";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
-import { loadRatings, ratingFor, sendRating } from "./ratings.js?v=lanes";
-import { showUsage, loadBudgetCards, budgetWarning } from "./usage.js?v=persona";
+import { loadRatings, ratingFor, sendRating, forgetRatings } from "./ratings.js?v=reset";
+import { showUsage, loadBudgetCards, budgetWarning } from "./usage.js?v=visuals";
 import { setupPersona } from "./persona.js?v=persona";
 
 const $ = (id) => document.getElementById(id);
@@ -55,7 +56,8 @@ let domains = {};
 let historyRequest = 0;
 const views = [...ui.main.querySelectorAll("[data-view]")];
 const navLinks = [...document.querySelectorAll("[data-route]")];
-const settingsSections = [...ui.settings.querySelectorAll("[aria-controls]")];
+const tabRows = [...ui.main.querySelectorAll(".section-tabs")];
+const historyView = $("view-history");
 let activeView = views[0];
 const pendingSaves = new Set();
 const currentRun = () => state.runs.find((r) => r.id === state.viewId) ?? null;
@@ -87,13 +89,12 @@ function paintEmptyState() {
 
 function paint() {
   const run = currentRun();
-  const theme = document.documentElement.dataset.theme;
-  renderHistory(ui.historyList, ui.historyEmpty, ui.historyClear, state.runs, state.viewId, openRun, theme);
+  renderHistory(ui.historyList, ui.historyEmpty, state.runs, state.viewId, openRun);
   const attemptDetails = retrievalDetails(state.emptyRun);
   ui.historyAttempt.hidden = !attemptDetails.length;
   ui.historyAttemptDetails.replaceChildren(...attemptDetails);
   paintSaved();
-  ui.historyClear.disabled = state.running || state.historyBusy;
+  updateClearControl();
   if (state.historyBusy) ui.historyEmpty.hidden = true;
   paintEmptyState();
 
@@ -156,6 +157,8 @@ function paint() {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
   } else renderBuckets(ui.buckets, groups, feedOptions);
   syncSaveButtons();
+  enter(ui.buckets.querySelectorAll(".lane-head, .lane-note, .bucket-head, .item"),
+    `${state.domain}|${run.id}|${state.lane}|${state.filter}`);
 
   const past = run.id !== latestId();
   ui.viewing.hidden = !past;
@@ -234,6 +237,7 @@ async function toggleSavedItem(domain, item, context, button) {
     if (state.domain !== domain) return;
     const restoreFocus = activeView === ui.savedView && document.activeElement === button;
     paintSaved();
+    if (action === "save") pop(button);
     if (restoreFocus) {
       const buttons = ui.savedList.querySelectorAll(".save-item:not(:disabled)");
       (buttons[Math.min(context.position - 1, buttons.length - 1)] ?? $("saved-title")).focus();
@@ -361,7 +365,7 @@ async function run() {
     clearInterval(state.timer);
     state.running = false;
     updateRunControl();
-    ui.historyClear.disabled = false;
+    updateClearControl();
     ui.domain.disabled = !Object.keys(domains).length;
     ui.runLabel.textContent = "Run";
     paintEmptyState();
@@ -372,6 +376,10 @@ async function run() {
 function updateDiscovery(enabled) {
   ui.discovery.checked = enabled;
   ui.settingsDiscovery.checked = enabled;
+}
+
+function updateClearControl() {
+  ui.historyClear.disabled = state.running || state.historyBusy || !state.runs.length;
 }
 
 function updateRunControl() {
@@ -445,8 +453,7 @@ function paintTopicsNote() {
 function paintSettings() {
   const profile = domains[state.domain];
   ui.settingsDomain.textContent = profile?.name ?? ui.domain.selectedOptions[0]?.text ?? "";
-  const section = settingsSections.find((button) => button.getAttribute("aria-pressed") === "true");
-  const active = section.getAttribute("aria-controls");
+  const active = activeSection(ui.settings);
   if (active === "settings-sources") showSources(
     state.domain, profile?.discovery.queries, profile?.topics,
   );
@@ -454,8 +461,23 @@ function paintSettings() {
     paintTopicsNote();
     showTopics(state.domain, profile?.topics);
   }
-  if (active === "settings-usage") showUsage($("usage-cards"), $("usage-status"));
   if (active === "settings-persona") showPersona();
+}
+
+const activeSection = (view) =>
+  view.querySelector('.section-tabs [aria-pressed="true"]').getAttribute("aria-controls");
+
+function paintActivity() {
+  if (activeSection(historyView) === "activity-usage") showUsage($("usage-cards"), $("usage-status"));
+}
+
+function showSection(button) {
+  for (const tab of button.parentElement.querySelectorAll("[aria-controls]")) {
+    tab.setAttribute("aria-pressed", String(tab === button));
+    $(tab.getAttribute("aria-controls")).hidden = tab !== button;
+  }
+  if (ui.settings.contains(button)) paintSettings();
+  else paintActivity();
 }
 
 function navigate(focusHeading = false) {
@@ -468,6 +490,7 @@ function navigate(focusHeading = false) {
     else link.removeAttribute("aria-current");
   }
   if (activeView === ui.settings) paintSettings();
+  if (activeView === historyView) paintActivity();
   if (activeView === ui.savedView && !savedItems(state.domain)) loadLibrary(state.domain);
   if (focusHeading) {
     window.scrollTo(0, 0);
@@ -491,23 +514,17 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   event.preventDefault();
   ui.main.focus();
 });
-for (const button of settingsSections) {
-  button.addEventListener("click", () => {
-    const active = button.getAttribute("aria-controls");
-    for (const section of settingsSections) {
-      const id = section.getAttribute("aria-controls");
-      section.setAttribute("aria-pressed", String(id === active));
-      $(id).hidden = id !== active;
-    }
-    paintSettings();
-  });
+for (const row of tabRows) {
+  for (const button of row.querySelectorAll("[aria-controls]")) {
+    button.addEventListener("click", () => showSection(button));
+  }
 }
 const showPersona = setupPersona(() => state.domain);
 ui.run.addEventListener("click", run);
 $("usage-refresh").addEventListener("click", () => showUsage($("usage-cards"), $("usage-status"), true));
 $("budget-link").addEventListener("click", () => {
-  location.hash = "settings";
-  settingsSections.find((button) => button.getAttribute("aria-controls") === "settings-usage").click();
+  location.hash = "history";
+  showSection(historyView.querySelector('[aria-controls="activity-usage"]'));
 });
 ui.hintDismiss.addEventListener("click", () => {
   try { localStorage.setItem(HINT_KEY, "1"); } catch { /* the hint just returns next visit */ }
@@ -517,20 +534,26 @@ ui.hintDismiss.addEventListener("click", () => {
 $("memory-controls").hidden = demoMode;
 ui.memoryReset.addEventListener("click", async () => {
   if (demoMode || state.running || state.historyBusy) return;
-  if (!confirm("Reset recommendation memory for this domain? Future runs will ignore prior views, opens, saves and ratings. Your runs, bookmarks, ratings, read marks and settings stay. This cannot be undone.")) return;
+  if (!confirm("Reset recommendation memory for this domain? Earlier views, opens, saves and ratings will no longer count or show, and read marks are cleared. Your runs, bookmarks and settings stay. This cannot be undone.")) return;
   state.historyBusy = true;
   ui.domain.disabled = ui.historyClear.disabled = true;
   updateRunControl();
   ui.memoryStatus.textContent = "Resetting…";
   try {
-    await resetMemory(state.domain);
+    const domain = state.domain;
+    await resetMemory(domain);
     ui.memoryStatus.textContent = "Memory reset. New activity will shape future runs.";
+    clearRead(state.read);
+    forgetRatings(domain);
+    // A failed reload leaves no ratings on screen, which is what a reset should show.
+    await loadRatings(domain).catch(() => {});
+    paint();
   } catch (error) {
     ui.memoryStatus.textContent = error instanceof TypeError ? "Could not confirm the reset. Check your connection." : error.message;
   } finally {
     state.historyBusy = false;
     ui.domain.disabled = !Object.keys(domains).length;
-    ui.historyClear.disabled = false;
+    updateClearControl();
     updateRunControl();
   }
 });
@@ -542,6 +565,7 @@ ui.historyClear.addEventListener("click", async () => {
   ui.historyClear.disabled = true;
   ui.domain.disabled = true;
   updateRunControl();
+  ui.memoryStatus.textContent = "Clearing…";
   try {
     if (!demoMode) await deleteRunHistory(state.domain);
     clearRuns(state.domain, demoMode);
@@ -549,10 +573,11 @@ ui.historyClear.addEventListener("click", async () => {
     state.emptyRun = null;
     state.viewId = null;
     ui.historyStatus.textContent = "";
+    ui.memoryStatus.textContent = "Run history cleared.";
     setMainState("idle");
     showStatus("");
   } catch {
-    ui.historyStatus.textContent = "Could not clear run history. Try again.";
+    ui.memoryStatus.textContent = "Could not clear run history. Try again.";
   } finally {
     state.historyBusy = false;
     ui.domain.disabled = !Object.keys(domains).length;
@@ -563,10 +588,9 @@ ui.historyClear.addEventListener("click", async () => {
 
 ui.theme.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
+  crossfade(() => { document.documentElement.dataset.theme = next; });
   setTheme(next);
   ui.theme.setAttribute("aria-label", `Switch to ${next === "dark" ? "light" : "dark"} theme`);
-  paint(); // history mix bar shades depend on theme
 });
 ui.theme.setAttribute("aria-label",
   `Switch to ${getTheme() === "dark" ? "light" : "dark"} theme`);
@@ -575,6 +599,10 @@ async function initializeDomain() {
   try {
     domains = await fetchDomains();
     ui.domain.replaceChildren(...Object.entries(domains).map(([id, profile]) => new Option(profile.name, id)));
+    const only = Object.keys(domains).length < 2;
+    // A menu with one choice is just a label.
+    ui.domain.closest("label").classList.toggle("single", only);
+    ui.domain.tabIndex = only ? -1 : 0;
     const saved = loadDomain();
     changeDomain(Object.hasOwn(domains, saved) ? saved : DEFAULT_DOMAIN);
     ui.domain.disabled = !Object.keys(domains).length;
@@ -583,6 +611,8 @@ async function initializeDomain() {
   }
 }
 
+segmented(ui.laneTabs);
+tabRows.forEach(segmented);
 navigate();
 initializeDomain();
 paintBudgetNote();

@@ -2,6 +2,7 @@ import {
   providerName, timeAgo, runTime, cleanSnippet, compactCount, durationLabel, safeUrl, plural,
 } from "./format.js?v=sources";
 import { itemKey } from "./store.js?v=provider-limits";
+import { glide, pop } from "./motion.js?v=visuals";
 
 // All DOM is built with textContent / setAttribute, never innerHTML, since
 // titles and snippets come from third-party feeds.
@@ -103,11 +104,12 @@ function ratingControls(it, options, position) {
       up.setAttribute("aria-pressed", String(verdict === "up"));
       down.setAttribute("aria-pressed", String(verdict === "down"));
       down.setAttribute("aria-expanded", "false");
-      item.classList.remove("rating-open");
-      if (verdict === "down") {
-        note.textContent = `Skipped · ${reasonLabel(reason)}`;
-        item.classList.add("rated-down");
-      }
+      if (verdict === "down") note.textContent = `Skipped · ${reasonLabel(reason)}`;
+      else pop(up);
+      glide(item, () => {
+        item.classList.remove("rating-open");
+        if (verdict === "down") item.classList.add("rated-down");
+      });
     } catch { /* onRate reports the failure */ } finally {
       item.removeAttribute("aria-busy");
     }
@@ -115,7 +117,7 @@ function ratingControls(it, options, position) {
   up.addEventListener("click", () => submit("up", null));
   down.addEventListener("click", () => {
     const open = !row().classList.contains("rating-open");
-    row().classList.toggle("rating-open", open);
+    glide(row(), () => row().classList.toggle("rating-open", open));
     down.setAttribute("aria-expanded", String(open));
   });
   const panel = el("div", { class: "rate-reasons", role: "group", "aria-label": "Why skip this?" },
@@ -126,12 +128,12 @@ function ratingControls(it, options, position) {
   );
   const hidden = el("div", { class: "item-hidden" },
     el("span", { class: "item-hidden-title", text: it.title }), note,
-    el("button", { class: "text-btn", type: "button", text: "Show", onclick: () => row().classList.remove("rated-down") }),
+    el("button", { class: "text-btn", type: "button", text: "Show", onclick: () => glide(row(), () => row().classList.remove("rated-down")) }),
   );
   return { buttons: [up, down], panel, hidden, skipped: current?.verdict === "down" };
 }
 
-// The first reason always states how the item reached the feed: followed or discovered.
+// Say who it is from when that is a named source. How a discovery matched stays in the tooltip.
 const FOLLOW = /^You follow /;
 
 function sourceBadge(it) {
@@ -147,13 +149,19 @@ function sourceBadge(it) {
   if (first.startsWith("From ")) {
     return el("span", { class: "badge curated", title: tip, text: first });
   }
-  if (first || it.discovery_topic) {
-    return el("span", {
-      class: "badge discovered", title: tip || it.discovery_topic,
-      text: it.discovery_topic ? `Discovered · ${it.discovery_topic}` : "Discovered",
-    });
-  }
   return null;
+}
+
+// Cut-off descriptions float out in full on hover, over the card, so nothing moves.
+function description(text, full, className) {
+  const paragraph = el("p", { class: className, text });
+  const box = el("div", { class: "snippet" }, paragraph);
+  box.addEventListener("mouseenter", () => {
+    const cut = paragraph.scrollHeight > paragraph.clientHeight + 1 || full !== text;
+    if (cut) box.dataset.full = full;
+    else delete box.dataset.full;
+  });
+  return box;
 }
 
 function signals(it) {
@@ -182,16 +190,19 @@ function renderItem(it, options, position) {
   const why = it.judgment?.why;
   const snippet = why ? "" : cleanSnippet(it.snippet);
   const meta = el("div", { class: "item-meta" },
-    it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null,
     sourceBadge(it),
     it.judgment ? el("span", { class: "tag judged", text: DEPTH[it.judgment.depth] }) : null,
     it.judgment && FORMAT[it.judgment.format]
       ? el("span", { class: "tag judged", text: FORMAT[it.judgment.format] }) : null,
     it.signals?.author ? el("span", { text: it.signals.author }) : null,
-    el("span", { text: providerName(it.provider) }),
-    el("span", { text: timeAgo(it.published_at) }),
     ...signals(it).map((text) => el("span", { text })),
   );
+  // Where it came from and how old it is, readable at a glance by colour and initial.
+  const source = el("div", { class: "item-source", "data-source": it.provider },
+    el("b", { "aria-hidden": "true", text: providerName(it.provider).charAt(0).toUpperCase() }),
+    el("span", { text: `${providerName(it.provider)} · ${timeAgo(it.published_at)}` }),
+    it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null);
+  if (it.reasons?.length) source.title = it.reasons.join(" · ");
   const open = (event) => {
     if (event.currentTarget.getAttribute("href") === "#") {
       event.preventDefault();
@@ -207,10 +218,11 @@ function renderItem(it, options, position) {
     onauxclick: (event) => { if (event.button === 1) open(event); },
   },
     el("div", { class: "item-main" },
+      source,
       el("div", { class: "item-title", text: it.title }),
       meta,
-      why ? el("p", { class: "item-snippet item-judged", text: why }) : null,
-      snippet ? el("p", { class: "item-snippet", text: snippet }) : null,
+      why ? description(why, why, "item-snippet item-judged") : null,
+      snippet ? description(snippet, cleanSnippet(it.snippet, 700), "item-snippet") : null,
     ),
     it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
   );
@@ -279,7 +291,7 @@ export function renderLaneFeed(container, groups, active, options) {
   let position = 0;
   container.replaceChildren(...visible.map((group) => {
     const fresh = group.items.filter((item) => item.isNew).length;
-    return el("article", { class: "bucket", "aria-label": group.name },
+    return el("article", { class: "bucket cards", "aria-label": group.name },
       active === "all"
         ? el("header", { class: "lane-head" },
           el("div", {},
@@ -369,15 +381,9 @@ export function renderBuckets(container, groups, options) {
   }
 }
 
-// Grey shades for the per-run source mix bar. Assigned by position so neighbours differ.
-const SHADES = ["#ffffff", "#8c8c8c", "#cfcfcf", "#5e5e5e", "#a8a8a8", "#404040"];
-const SHADES_LIGHT = ["#000000", "#757575", "#333333", "#a3a3a3", "#555555", "#c7c7c7"];
-
-export function renderHistory(list, emptyEl, clearBtn, runs, currentId, onPick, theme) {
+export function renderHistory(list, emptyEl, runs, currentId, onPick) {
   list.replaceChildren();
   emptyEl.hidden = runs.length > 0;
-  clearBtn.hidden = runs.length === 0;
-  const shades = theme === "light" ? SHADES_LIGHT : SHADES;
   for (const run of runs) {
     const groups = groupByProvider(run.items);
     const fresh = run.items.filter((i) => i.isNew).length;
@@ -391,12 +397,10 @@ export function renderHistory(list, emptyEl, clearBtn, runs, currentId, onPick, 
           el("span", { class: "run-card-time", text: runTime(run.at) }),
           el("span", { class: "run-card-count", text: plural(run.items.length, "item") }),
         ),
-        el("div", { class: "run-card-sub", text: `${plural(groups.length, "source")}${fresh ? `, ${fresh} new` : ""}` }),
-        el("div", { class: "mix", "aria-hidden": "true" },
-          groups.map(([, items], i) => el("i", {
-            style: `flex:${items.length};background:${shades[i % shades.length]}`,
-          })),
-        ),
+        el("div", { class: "run-card-sub", text: [
+          fresh ? `${fresh} new` : "",
+          groups.map(([provider, items]) => `${providerName(provider)} ${items.length}`).join(", "),
+        ].filter(Boolean).join(" · ") }),
       ),
       ...retrievalDetails(run),
     ));

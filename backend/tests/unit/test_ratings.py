@@ -195,7 +195,7 @@ class RatingTest(TestCase):
             self.assertTrue(seen_history("other"))
             self.assertEqual(len(list_runs(domain)), 1)
             self.assertEqual(len(client.get("/api/feed/saved").json()), 1)
-            self.assertEqual(len(client.get(RATINGS).json()), 1)
+            self.assertEqual(client.get(RATINGS).json(), [])
             client.post(
                 "/api/feed/feedback",
                 json={
@@ -210,5 +210,6 @@ class RatingTest(TestCase):
             fresh = save_run(domain, False, {}, [item])
             self.assertEqual(seen_history(domain)[("hacker_news", "h1")], SeenInfo(shown=1))
             client.post(RATINGS, json=_rating(item, fresh.id, "up", None)).raise_for_status()
+            self.assertEqual([r["verdict"] for r in client.get(RATINGS).json()], ["up"])
             self.assertEqual([r.kind for r in reaction_history(domain)], ["up"])
             self.assertIn("0 opens, 1 ratings, and 0 saved", client.get("/api/feed/persona").text)

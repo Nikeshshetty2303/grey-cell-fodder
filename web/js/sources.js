@@ -1,5 +1,5 @@
 import { providerName } from "./format.js?v=sources";
-import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=topics";
+import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=quiet";
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
@@ -22,6 +22,10 @@ const icons = {
   blogs: "M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16M5 19h.01",
   github: "M9 19c-4 1.5-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21",
 };
+
+// Sources that bring the same kind of thing sit under one heading. Each keeps its own
+// switch, limit and targets.
+const groups = { arxiv: "Papers", hf_papers: "Papers", substack: "Articles", blogs: "Articles" };
 
 const draftsByDomain = new Map();
 const catalogs = new Map();
@@ -359,6 +363,25 @@ function renderCard(source, domain, hasDiscovery) {
   return card;
 }
 
+// A group takes the place of its first source, so the provider order otherwise holds.
+function grouped(entries) {
+  const blocks = new Map();
+  for (const [provider, card] of entries) {
+    const title = groups[provider];
+    if (!title) {
+      blocks.set(provider, card);
+      continue;
+    }
+    if (!blocks.has(title)) {
+      const block = node("section", "source-group");
+      block.append(node("h2", "", title));
+      blocks.set(title, block);
+    }
+    blocks.get(title).append(card);
+  }
+  return [...blocks.values()];
+}
+
 export async function showSources(domain, queries = {}, defaultTopics = []) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
@@ -374,11 +397,11 @@ export async function showSources(domain, queries = {}, defaultTopics = []) {
     }
     if (displayedDomain !== domain) return;
     const active = (setup.topics ?? defaultTopics).filter((topic) => topic.enabled);
-    sourceCards.replaceChildren(...catalogs.get(domain).map((source) => renderCard(
+    sourceCards.replaceChildren(...grouped(catalogs.get(domain).map((source) => [source.name, renderCard(
       source, domain, source.name === "youtube"
         ? active.some((topic) => topic.phrases.length > 0)
         : active.length > 0 && Object.keys(queries[source.name] ?? {}).length > 0,
-    )));
+    )])));
     sourceStatus.textContent = "";
   } catch {
     if (displayedDomain === domain) sourceStatus.textContent = "Could not load sources. Reopen Settings to retry.";
