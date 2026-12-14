@@ -1,0 +1,368 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T19:21:35+00:00",
+  "title": "Design System: Grey Cell Fodder",
+  "extensions": {
+    "colorMeta": {
+      "ink-bg": {
+        "role": "neutral",
+        "displayName": "Ink Bg",
+        "canonical": "#161618",
+        "tonalRamp": [
+          "oklch(from #161618 0.15 c h)",
+          "oklch(from #161618 0.26 c h)",
+          "oklch(from #161618 0.38 c h)",
+          "oklch(from #161618 0.5 c h)",
+          "oklch(from #161618 0.62 c h)",
+          "oklch(from #161618 0.74 c h)",
+          "oklch(from #161618 0.85 c h)",
+          "oklch(from #161618 0.95 c h)"
+        ]
+      },
+      "fg": {
+        "role": "neutral",
+        "displayName": "Fg",
+        "canonical": "#dedee2",
+        "tonalRamp": [
+          "oklch(from #dedee2 0.15 c h)",
+          "oklch(from #dedee2 0.26 c h)",
+          "oklch(from #dedee2 0.38 c h)",
+          "oklch(from #dedee2 0.5 c h)",
+          "oklch(from #dedee2 0.62 c h)",
+          "oklch(from #dedee2 0.74 c h)",
+          "oklch(from #dedee2 0.85 c h)",
+          "oklch(from #dedee2 0.95 c h)"
+        ]
+      },
+      "fg-2": {
+        "role": "neutral",
+        "displayName": "Fg 2",
+        "canonical": "#ababb3",
+        "tonalRamp": [
+          "oklch(from #ababb3 0.15 c h)",
+          "oklch(from #ababb3 0.26 c h)",
+          "oklch(from #ababb3 0.38 c h)",
+          "oklch(from #ababb3 0.5 c h)",
+          "oklch(from #ababb3 0.62 c h)",
+          "oklch(from #ababb3 0.74 c h)",
+          "oklch(from #ababb3 0.85 c h)",
+          "oklch(from #ababb3 0.95 c h)"
+        ]
+      },
+      "fg-3": {
+        "role": "neutral",
+        "displayName": "Fg 3",
+        "canonical": "#85858e",
+        "tonalRamp": [
+          "oklch(from #85858e 0.15 c h)",
+          "oklch(from #85858e 0.26 c h)",
+          "oklch(from #85858e 0.38 c h)",
+          "oklch(from #85858e 0.5 c h)",
+          "oklch(from #85858e 0.62 c h)",
+          "oklch(from #85858e 0.74 c h)",
+          "oklch(from #85858e 0.85 c h)",
+          "oklch(from #85858e 0.95 c h)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#2b2b30",
+        "tonalRamp": [
+          "oklch(from #2b2b30 0.15 c h)",
+          "oklch(from #2b2b30 0.26 c h)",
+          "oklch(from #2b2b30 0.38 c h)",
+          "oklch(from #2b2b30 0.5 c h)",
+          "oklch(from #2b2b30 0.62 c h)",
+          "oklch(from #2b2b30 0.74 c h)",
+          "oklch(from #2b2b30 0.85 c h)",
+          "oklch(from #2b2b30 0.95 c h)"
+        ]
+      },
+      "line-2": {
+        "role": "neutral",
+        "displayName": "Line 2",
+        "canonical": "#47474f",
+        "tonalRamp": [
+          "oklch(from #47474f 0.15 c h)",
+          "oklch(from #47474f 0.26 c h)",
+          "oklch(from #47474f 0.38 c h)",
+          "oklch(from #47474f 0.5 c h)",
+          "oklch(from #47474f 0.62 c h)",
+          "oklch(from #47474f 0.74 c h)",
+          "oklch(from #47474f 0.85 c h)",
+          "oklch(from #47474f 0.95 c h)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#1c1c1f",
+        "tonalRamp": [
+          "oklch(from #1c1c1f 0.15 c h)",
+          "oklch(from #1c1c1f 0.26 c h)",
+          "oklch(from #1c1c1f 0.38 c h)",
+          "oklch(from #1c1c1f 0.5 c h)",
+          "oklch(from #1c1c1f 0.62 c h)",
+          "oklch(from #1c1c1f 0.74 c h)",
+          "oklch(from #1c1c1f 0.85 c h)",
+          "oklch(from #1c1c1f 0.95 c h)"
+        ]
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Surface 2",
+        "canonical": "#252529",
+        "tonalRamp": [
+          "oklch(from #252529 0.15 c h)",
+          "oklch(from #252529 0.26 c h)",
+          "oklch(from #252529 0.38 c h)",
+          "oklch(from #252529 0.5 c h)",
+          "oklch(from #252529 0.62 c h)",
+          "oklch(from #252529 0.74 c h)",
+          "oklch(from #252529 0.85 c h)",
+          "oklch(from #252529 0.95 c h)"
+        ]
+      },
+      "thumb": {
+        "role": "neutral",
+        "displayName": "Thumb",
+        "canonical": "#303036",
+        "tonalRamp": [
+          "oklch(from #303036 0.15 c h)",
+          "oklch(from #303036 0.26 c h)",
+          "oklch(from #303036 0.38 c h)",
+          "oklch(from #303036 0.5 c h)",
+          "oklch(from #303036 0.62 c h)",
+          "oklch(from #303036 0.74 c h)",
+          "oklch(from #303036 0.85 c h)",
+          "oklch(from #303036 0.95 c h)"
+        ]
+      },
+      "accent-brand": {
+        "role": "accent",
+        "displayName": "Accent Brand",
+        "canonical": "#9dabc4",
+        "tonalRamp": [
+          "oklch(from #9dabc4 0.15 c h)",
+          "oklch(from #9dabc4 0.26 c h)",
+          "oklch(from #9dabc4 0.38 c h)",
+          "oklch(from #9dabc4 0.5 c h)",
+          "oklch(from #9dabc4 0.62 c h)",
+          "oklch(from #9dabc4 0.74 c h)",
+          "oklch(from #9dabc4 0.85 c h)",
+          "oklch(from #9dabc4 0.95 c h)"
+        ]
+      },
+      "accent-discovery": {
+        "role": "accent",
+        "displayName": "Accent Discovery",
+        "canonical": "#a89fbb",
+        "tonalRamp": [
+          "oklch(from #a89fbb 0.15 c h)",
+          "oklch(from #a89fbb 0.26 c h)",
+          "oklch(from #a89fbb 0.38 c h)",
+          "oklch(from #a89fbb 0.5 c h)",
+          "oklch(from #a89fbb 0.62 c h)",
+          "oklch(from #a89fbb 0.74 c h)",
+          "oklch(from #a89fbb 0.85 c h)",
+          "oklch(from #a89fbb 0.95 c h)"
+        ]
+      },
+      "accent-new": {
+        "role": "accent",
+        "displayName": "Accent New",
+        "canonical": "#94b3a7",
+        "tonalRamp": [
+          "oklch(from #94b3a7 0.15 c h)",
+          "oklch(from #94b3a7 0.26 c h)",
+          "oklch(from #94b3a7 0.38 c h)",
+          "oklch(from #94b3a7 0.5 c h)",
+          "oklch(from #94b3a7 0.62 c h)",
+          "oklch(from #94b3a7 0.74 c h)",
+          "oklch(from #94b3a7 0.85 c h)",
+          "oklch(from #94b3a7 0.95 c h)"
+        ]
+      },
+      "accent-error": {
+        "role": "accent",
+        "displayName": "Accent Error",
+        "canonical": "#d3a2a5",
+        "tonalRamp": [
+          "oklch(from #d3a2a5 0.15 c h)",
+          "oklch(from #d3a2a5 0.26 c h)",
+          "oklch(from #d3a2a5 0.38 c h)",
+          "oklch(from #d3a2a5 0.5 c h)",
+          "oklch(from #d3a2a5 0.62 c h)",
+          "oklch(from #d3a2a5 0.74 c h)",
+          "oklch(from #d3a2a5 0.85 c h)",
+          "oklch(from #d3a2a5 0.95 c h)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Item titles"
+      },
+      "section": {
+        "displayName": "Section",
+        "purpose": "Lane and group titles"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Running text"
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Descriptions"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Source lines and ages"
+      }
+    },
+    "shadows": [
+      {
+        "name": "ambient",
+        "value": "0 1px 2px rgb(0 0 0 / .04), 0 14px 36px -22px rgb(0 0 0 / .22)",
+        "purpose": "Cards, light theme"
+      },
+      {
+        "name": "thumb",
+        "value": "0 1px 4px rgb(0 0 0 / .18)",
+        "purpose": "Selected segment"
+      },
+      {
+        "name": "popover",
+        "value": "0 12px 32px -8px rgb(0 0 0 / .3)",
+        "purpose": "Full description on hover"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.22, .8, .24, 1)",
+        "purpose": "Arrivals and state changes, about .15s to .35s"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "drawer",
+        "value": "760px"
+      },
+      {
+        "name": "phone",
+        "value": "500px"
+      },
+      {
+        "name": "narrow",
+        "value": "380px"
+      },
+      {
+        "name": "wide",
+        "value": "1500px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Run button",
+      "kind": "button",
+      "refersTo": "button-run",
+      "description": "The one filled action.",
+      "html": "<button class=\"ds-run\">Run</button>",
+      "css": ".ds-run{font-family:'IBM Plex Sans',system-ui,sans-serif;min-width:130px;height:38px;padding:0 22px;border:1px solid var(--fg,#dedee2);border-radius:999px;background:var(--fg,#dedee2);color:var(--bg,#161618);font-weight:650;cursor:pointer}.ds-run:hover{opacity:.88}.ds-run:active{opacity:.8} .ds-run:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    },
+    {
+      "name": "Item action",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Useful, Skip and Save on a card.",
+      "html": "<button class=\"ds-act\" aria-label=\"Save\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"><path d=\"M6 4h12v16l-6-4-6 4z\"/></svg></button>",
+      "css": ".ds-act{display:grid;place-items:center;width:36px;height:36px;border:1px solid transparent;border-radius:8px;background:none;color:var(--fg-3,#85858e);cursor:pointer}.ds-act:hover,.ds-act:active{color:var(--fg,#dedee2);background:var(--surface-2,#252529)} .ds-act:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "input-pill",
+      "description": "Searches the current run.",
+      "html": "<input class=\"ds-input\" type=\"search\" placeholder=\"Search this run\" aria-label=\"Search this run\">",
+      "css": ".ds-input{font-family:'IBM Plex Sans',system-ui,sans-serif;height:38px;padding:0 11px;font-size:14px;border:1px solid var(--line-2,#47474f);border-radius:999px;background:var(--surface,#1c1c1f);color:var(--fg,#dedee2)} .ds-input:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    },
+    {
+      "name": "Lane tabs",
+      "kind": "nav",
+      "refersTo": "lane-tab",
+      "description": "Segmented lane switcher.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab\" aria-pressed=\"true\">Briefing</button><button class=\"ds-tab\" aria-pressed=\"false\">Learn <span>12</span></button></nav>",
+      "css": ".ds-tabs{display:inline-flex;gap:2px;padding:4px;border:1px solid var(--line,#2b2b30);border-radius:24px;background:var(--surface-2,#252529)}.ds-tab{font-family:'IBM Plex Sans',system-ui,sans-serif;padding:7px 11px;border:0;border-radius:999px;background:none;color:var(--fg-2,#ababb3);font-weight:500;cursor:pointer}.ds-tab span{color:var(--fg-3,#85858e);font-size:12px}.ds-tab[aria-pressed=true]{background:var(--thumb,#303036);color:var(--fg,#dedee2);box-shadow:0 1px 4px rgb(0 0 0 / .18)}.ds-tab:hover,.ds-tab:active{color:var(--fg,#dedee2)} .ds-tab:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    },
+    {
+      "name": "Source filter",
+      "kind": "chip",
+      "refersTo": "source-toggle",
+      "description": "Round logo button that filters by source.",
+      "html": "<button class=\"ds-source\" aria-pressed=\"true\" aria-label=\"Only YouTube\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"currentColor\"><path d=\"M8 5v14l11-7z\"/></svg></button>",
+      "css": ".ds-source{display:grid;place-items:center;width:30px;height:30px;border:1px solid var(--line,#2b2b30);border-radius:50%;background:var(--surface,#1c1c1f);color:var(--fg-2,#ababb3);cursor:pointer}.ds-source:hover{border-color:var(--line-2,#47474f)}.ds-source[aria-pressed=true],.ds-source:active{border-color:var(--fg,#dedee2);box-shadow:0 0 0 1px var(--fg,#dedee2)} .ds-source:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    },
+    {
+      "name": "Item card",
+      "kind": "card",
+      "refersTo": "card-item",
+      "description": "One feed item.",
+      "html": "<article class=\"ds-card\" tabindex=\"0\"><small>Source \u00b7 Author</small><h3>Item title</h3><p>Two lines on why this item is worth reading.</p></article>",
+      "css": ".ds-card{font-family:'IBM Plex Sans',system-ui,sans-serif;max-width:360px;padding:12px 22px;border:1px solid var(--line,#2b2b30);border-radius:20px;background:var(--surface,#1c1c1f);color:var(--fg,#dedee2)}.ds-card small{font-size:12px;color:var(--fg-3,#85858e)}.ds-card h3{margin:6px 0;font-size:1.125rem;font-weight:500;line-height:1.3}.ds-card p{margin:0;font-size:14px;color:var(--fg-2,#ababb3)}.ds-card:hover,.ds-card:active{border-color:var(--line-2,#47474f)} .ds-card:focus-visible{outline:2px solid var(--fg,#dedee2);outline-offset:3px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Quiet Reading Desk",
+    "overview": "Grey Cell Fodder looks like a clear desk with today's reading on it. Surfaces are near-neutral, the controls are black and white, and the titles, thumbnails and source icons are what catch the eye. It is used by one person who opens it to find something worth reading in a couple of minutes, so the page is built for scanning and then getting out of the way.\n\nDark is the default and uses a soft charcoal rather than pure black and white; light is equally supported. Motion is short and quiet, and only says that something arrived, changed or is still working. Bright, many-coloured effects and large loading animations have been turned down by the owner.",
+    "keyCharacteristics": [
+      "Neutral charcoal or off-white, with muted accents",
+      "One typeface, IBM Plex Sans, at a small range of sizes",
+      "Pills for controls, large soft corners for cards",
+      "Flat in dark, one soft ambient shadow in light",
+      "Motion on opacity and transform, off under reduced motion"
+    ],
+    "rules": [
+      {
+        "name": "The Ink Button Rule",
+        "body": "The main action is the foreground colour filled, with the background colour as its text. It is never tinted with an accent.",
+        "section": "colors"
+      },
+      {
+        "name": "The Quiet Accent Rule",
+        "body": "By default an accent marks a state or a source. A new screen may use more colour only with a reason it can state.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Family Rule",
+        "body": "Hierarchy comes from size, weight and the three foreground greys, never from a second typeface.",
+        "section": "typography"
+      },
+      {
+        "name": "The Border First Rule",
+        "body": "A surface is separated by a 1px line and a tonal step. Shadow is an extra in light theme, never the only edge.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour from the CSS variables, so both themes follow.",
+      "**Do** check new work on the laptop width first, then at 375px.",
+      "**Do** keep the 2px foreground focus ring with a 3px offset on anything focusable.",
+      "**Do** put motion inside `prefers-reduced-motion: no-preference` and animate opacity or transform.",
+      "**Do** keep company logos as they are, softened only by the dark-theme filter."
+    ],
+    "donts": [
+      "**Don't** add rainbow glows, gradient sheens or other many-coloured effects.",
+      "**Don't** give a loading state its own block on the page; keep it inside the control that started it.",
+      "**Don't** add a second typeface, a framework or a build step.",
+      "**Don't** add a status line or banner that only repeats what the page already shows."
+    ]
+  }
+}
