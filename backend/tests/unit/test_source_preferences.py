@@ -136,3 +136,15 @@ class SourcePreferencesTest(TestCase):
             )
             self.assertEqual(result.status_code, 422)
             self.assertEqual(client.get(PREFERENCES).json()["revision"], 0)
+
+    def test_the_feed_size_is_kept_across_reloads(self) -> None:
+        with (
+            TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
+            TestClient(app) as client,
+        ):
+            saved = client.get(PREFERENCES).json()
+            self.assertEqual(saved["feed_size"], 40)
+            update = client.put(PREFERENCES, json={**saved, "feed_size": 60})
+            self.assertEqual(update.status_code, 200)
+            self.assertEqual(client.get(PREFERENCES).json()["feed_size"], 60)

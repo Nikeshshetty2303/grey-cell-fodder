@@ -9,7 +9,7 @@ from ..model.sources import Provider
 from .db import database
 from .feedback import resolve_item
 
-RatingReason = Literal["off_topic", "clickbait", "seen_it", "too_basic", "too_advanced"]
+RatingReason = Literal["off_topic", "clickbait", "slop", "seen_it", "too_basic", "too_advanced"]
 
 
 class Rating(BaseModel):

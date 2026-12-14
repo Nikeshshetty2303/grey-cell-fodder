@@ -38,7 +38,9 @@ async def _nothing() -> None:
     return None
 
 
-def _openrouter(key: str, status: dict[str, Any] | None, now: datetime) -> UsageCard:
+def _openrouter(
+    key: str, status: dict[str, Any] | None, now: datetime, used_here: int, failed: int
+) -> UsageCard:
     card = UsageCard(service="openrouter", label="OpenRouter free models", status="unavailable")
     if not key:
         return card.model_copy(update={"note": "No OPENROUTER_KEY in .env, so the judge is off."})
@@ -53,6 +55,10 @@ def _openrouter(key: str, status: dict[str, Any] | None, now: datetime) -> Usage
             f" Spend ${float(budget.get('spend_usd') or 0):.2f} of"
             f" ${float(budget['limit_usd']):.0f} {budget.get('reset_interval', '')} cap."
         )
+    if failed:
+        note += f" {failed} failed {'attempt' if failed == 1 else 'attempts'} in this app today."
+    if (cap := daily_request_cap()) is not None:
+        note += f" This app stops at {cap} a day (LLM_DAILY_REQUESTS) and has used {used_here}."
     return card.model_copy(
         update={
             "status": _status(used, limit),
@@ -62,27 +68,6 @@ def _openrouter(key: str, status: dict[str, Any] | None, now: datetime) -> Usage
             "resets_at": _next_utc_midnight(now),
             "note": note,
         }
-    )
-
-
-def _judge(key: str, used: int, failed: int, now: datetime) -> UsageCard:
-    cap = daily_request_cap()
-    if not key:
-        return UsageCard(
-            service="judge", label="Judge budget", status="unavailable", note="The judge is off."
-        )
-    note = "This app's own daily cap, below the provider's limit."
-    if failed:
-        note += f" {failed} failed today; failed requests count too."
-    return UsageCard(
-        service="judge",
-        label="Judge budget",
-        status=_status(used, cap),
-        used=used,
-        limit=cap,
-        unit="requests today",
-        resets_at=_next_utc_midnight(now),
-        note=note,
     )
 
 
@@ -157,8 +142,7 @@ async def usage(refresh: bool = False) -> list[UsageCard]:
     day_start, day_end = pacific_day(now)
     units = await run_in_threadpool(units_since, "youtube", day_start)
     cards = [
-        _openrouter(key, status, now),
-        _judge(key, used, failed, now),
+        _openrouter(key, status, now, used, failed),
         _tavily(search_key, tavily),
         _youtube(units, day_end),
         KEYLESS,

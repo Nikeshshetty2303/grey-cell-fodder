@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from ..model.content import ContentItem
 from ..model.sources import SourceTarget
+from ._covers import feed_cover
 
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 # A project that tags every day would otherwise fill a lane by itself.
@@ -38,6 +39,7 @@ async def fetch_github_releases(
                     content_type="repository",
                     title=f"{target.name} {entry.title} released",
                     url=entry.link,
+                    cover_url=feed_cover(entry),
                     published_at=datetime(year, month, day, hour, minute, second, tzinfo=UTC),
                     snippet=content[0].get("value") or entry.get("summary"),
                 )

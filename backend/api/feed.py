@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import asdict
 from datetime import datetime
 from threading import Lock
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 import httpx
@@ -18,6 +18,7 @@ from pydantic import (
     PositiveInt,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 from starlette.concurrency import run_in_threadpool
 
@@ -33,12 +34,20 @@ from ..config.domains import (
 from ..llm.gateway import (
     Gateway,
     configured_models,
-    daily_request_cap,
+    fetch_key_status,
+    free_requests_left,
     openrouter_key,
-    run_request_cap,
+    request_budget,
 )
 from ..model.content import ContentItem
-from ..model.sources import USER_TARGET_PREFIX, Source, SourceTarget, TargetKind
+from ..model.sources import (
+    USER_TARGET_PREFIX,
+    FeedSize,
+    Source,
+    SourceTarget,
+    SourceWeight,
+    TargetKind,
+)
 from ..model.usage import RunUsage
 from ..model.youtube_discovery import YouTubeDiscovery, YouTubeSearch
 from ..pipeline.affinity import describe_preferences, learn_preferences
@@ -54,11 +63,12 @@ from ..sources.substack import (
     publication_feed_url,
 )
 from ..sources.tavily import tavily_api_key, tavily_search_enabled
+from ..storage.candidate_pools import save_pool
 from ..storage.feedback import Feedback, list_saved_items, record_feedback
 from ..storage.judgments import llm_requests_today, load_judgments, log_llm_calls, save_judgments
 from ..storage.persona import MAX_STATED_CHARS, SECTION_MARKERS, read_persona, refresh_persona
 from ..storage.ratings import RatedItem, Rating, list_ratings, record_rating
-from ..storage.run_history import SavedRun, clear_runs, list_runs, save_run
+from ..storage.run_history import RANKER_VERSION, SavedRun, clear_runs, list_runs, save_run
 from ..storage.seen import reaction_history, reset_memory, seen_history
 from ..storage.source_preferences import (
     advance_youtube_rotation,
@@ -93,10 +103,19 @@ class CustomTarget(BaseModel):
 
 class ProviderSettings(BaseModel):
     enabled: bool | None = None
-    display_limit: PositiveInt | None = None
+    weight: SourceWeight | None = None
+    # Settings saved before ADR 0035 hold a per-source item limit. It becomes a weight once.
+    display_limit: PositiveInt | None = Field(default=None, exclude=True)
     defaults: dict[str, bool] = Field(default_factory=dict)
     custom: list[CustomTarget] = Field(default_factory=list, max_length=50)
     discovery: list[CustomTarget] = Field(default_factory=list, max_length=25)
+
+    @model_validator(mode="after")
+    def limit_to_weight(self) -> Self:
+        if self.weight is None and self.display_limit is not None:
+            limit = self.display_limit
+            self.weight = "less" if limit <= 5 else "more" if limit >= 15 else "normal"
+        return self
 
     @field_validator("custom", "discovery")
     @classmethod
@@ -110,6 +129,7 @@ class SourcePreferences(BaseModel):
     providers: dict[ManagedProvider, ProviderSettings] = Field(default_factory=dict)
     discover: bool = False
     topics: Topics | None = None
+    feed_size: FeedSize = 40
 
 
 class SavedSourcePreferences(SourcePreferences):
@@ -224,8 +244,8 @@ def configure_sources(
             continue
         if preferences.enabled is not None:
             source.enabled = preferences.enabled
-        if preferences.display_limit is not None:
-            source.display_limit = preferences.display_limit
+        if preferences.weight is not None:
+            source.weight = preferences.weight
         for default in source.targets:
             default.enabled = preferences.defaults.get(default.id, default.enabled)
         source.targets.extend(_custom_target(provider, custom) for custom in preferences.custom)
@@ -270,6 +290,7 @@ def _saved_preferences(domain: str) -> SavedSourcePreferences:
         providers=_selected_preferences(preferences.providers),
         discover=preferences.discover,
         topics=preferences.topics,
+        feed_size=preferences.feed_size,
         revision=revision,
     )
 
@@ -345,10 +366,11 @@ def _ranking_context(
         discovery.topics,
         seen_history(domain),
         {target.id: target.name for source in sources for target in source.targets},
-        sum(source.display_limit or 10 for source in sources if source.enabled) or 10,
+        _saved_preferences(domain).feed_size,
         frozenset(target.id for source in sources for target in source.targets if target.curated),
         load_judgments(),
         learn_preferences(reaction_history(domain), discovery.topics),
+        {source.name: source.weight for source in sources},
     )
 
 
@@ -357,7 +379,19 @@ def _patterns(domain: str, profile: DomainProfile, topics: list[Topic]) -> str:
     return describe_preferences(learn_preferences(reaction_history(domain), vocabulary))
 
 
-def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> JudgeRun | None:
+async def _free_requests_left() -> int | None:
+    """OpenRouter's count of free requests left today. The check itself is free."""
+    load_dotenv()
+    key = openrouter_key()
+    if not key:
+        return None
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        return free_requests_left(await fetch_key_status(key, client))
+
+
+def _judge_run(
+    domain: str, profile: DomainProfile, topics: list[Topic], free_left: int | None
+) -> JudgeRun | None:
     """Refresh the persona, and set up judging when a free model is available."""
     load_dotenv()
     persona = refresh_persona(
@@ -371,7 +405,7 @@ def _judge_run(domain: str, profile: DomainProfile, topics: list[Topic]) -> Judg
     models = configured_models()
     if not key or not models:
         return None
-    budget = max(0, min(run_request_cap(), daily_request_cap() - llm_requests_today()))
+    budget = request_budget(free_left, llm_requests_today())
     return JudgeRun(Gateway(key, models, budget), persona)
 
 
@@ -396,7 +430,7 @@ async def _collect_feed(
     profile: DomainProfile,
     settings: dict[ManagedProvider, ProviderSettings] | None,
     discover: bool,
-) -> tuple[list[ContentItem], dict[str, tuple[int, int]], YouTubeSearch | None]:
+) -> tuple[list[ContentItem], dict[str, tuple[int, int]], YouTubeSearch | None, dict[str, object]]:
     configured = configure_sources(settings or {}, profile)
     topics = await run_in_threadpool(_effective_topics, domain, profile)
     discovery = build_discovery(profile.name, topics, profile.arxiv_categories)
@@ -404,9 +438,12 @@ async def _collect_feed(
         await run_in_threadpool(_youtube_plan, domain, topics, configured) if discover else None
     )
     ranking = await run_in_threadpool(_ranking_context, domain, profile, configured, discovery)
-    judge = await run_in_threadpool(_judge_run, domain, profile, topics)
+    free_left = await _free_requests_left()
+    judge = await run_in_threadpool(_judge_run, domain, profile, topics, free_left)
+    ranking.judging = judge is not None and judge.gateway.remaining > 0
     usage = RunUsage()
     reports: dict[str, SourceReport] = {}
+    record: dict[str, object] = {}
     try:
         items, coverage = await refresh_feed(
             configured,
@@ -417,6 +454,7 @@ async def _collect_feed(
             judge=judge,
             usage=usage,
             reports=reports,
+            record=record,
         )
     except httpx.HTTPError:
         raise HTTPException(
@@ -440,7 +478,7 @@ async def _collect_feed(
                 502, "No sources responded successfully.", headers={"X-Source-Status": header}
             )
         response.headers["X-Source-Status"] = header
-    return items, coverage, youtube
+    return items, coverage, youtube, record
 
 
 @router.post("/refresh", response_model=list[ContentItem], dependencies=[Depends(_single_run)])
@@ -452,7 +490,7 @@ async def refresh(
     discover_ai: bool = False,
     domain: str = DEFAULT_DOMAIN,
 ) -> list[ContentItem]:
-    items, coverage, _ = await _collect_feed(
+    items, coverage, _, _ = await _collect_feed(
         response, domain, profile, settings, discover_ai if discover is None else discover
     )
     if coverage:
@@ -468,15 +506,28 @@ async def create_run(
     settings: dict[ManagedProvider, ProviderSettings] | None = None,
     discover: bool = False,
 ) -> SavedRun | EmptyDiscoveryRun | None:
-    items, coverage, youtube = await _collect_feed(response, domain, profile, settings, discover)
+    items, coverage, youtube, record = await _collect_feed(
+        response, domain, profile, settings, discover
+    )
     evidence = None
     if youtube is not None:
         evidence = YouTubeDiscovery(**youtube.trace.model_dump(), candidates=youtube.candidates)
     if not items:
         return EmptyDiscoveryRun(youtube_discovery=evidence) if evidence else None
+    funnel = record.get("funnel")
     run = await run_in_threadpool(
-        save_run, domain, discover, coverage, items, youtube.trace if youtube else None
+        save_run,
+        domain,
+        discover,
+        coverage,
+        items,
+        youtube.trace if youtube else None,
+        funnel if isinstance(funnel, dict) else None,
     )
+    if isinstance(pool := record.get("pool"), dict):
+        await run_in_threadpool(
+            save_pool, domain, run.id, {**pool, "ranker_version": RANKER_VERSION}
+        )
     run.youtube_discovery = evidence
     return run
 

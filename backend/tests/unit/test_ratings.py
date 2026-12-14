@@ -73,7 +73,7 @@ class RatingTest(TestCase):
         ):
             item = _item()
             run = save_run("ai-engineering", False, {}, [item])
-            down = _rating(item, run.id, "down", "clickbait")
+            down = _rating(item, run.id, "down", "slop")
 
             self.assertEqual(client.post(RATINGS, json=down).status_code, 204)
             self.assertEqual(client.post(RATINGS, json=down).status_code, 204)
@@ -84,10 +84,12 @@ class RatingTest(TestCase):
                         "provider": "hacker_news",
                         "external_id": "h1",
                         "verdict": "down",
-                        "reason": "clickbait",
+                        "reason": "slop",
                     }
                 ],
             )
+            self.assertEqual([r.kind for r in reaction_history("ai-engineering")], ["slop"])
+            self.assertIn("slop: (Hacker News) A story", client.get("/api/feed/persona").text)
             self.assertEqual(
                 client.post(RATINGS, json=_rating(item, run.id, "up", None)).status_code, 204
             )
@@ -101,8 +103,8 @@ class RatingTest(TestCase):
             self.assertEqual(
                 rows,
                 [
-                    ("down", "clickbait", 2, "latest", "lanes-v4"),
-                    ("up", None, 2, "latest", "lanes-v4"),
+                    ("down", "slop", 2, "latest", "lanes-v5"),
+                    ("up", None, 2, "latest", "lanes-v5"),
                 ],
             )
 
@@ -150,7 +152,7 @@ class RatingTest(TestCase):
             TemporaryDirectory() as tmp,
             patch.dict("os.environ", {"GCF_DB_PATH": str(Path(tmp) / "feed.sqlite3")}),
         ):
-            with patch("backend.storage.db.MIGRATIONS", MIGRATIONS[:-1]), database() as db, db:
+            with patch("backend.storage.db.MIGRATIONS", MIGRATIONS[:7]), database() as db, db:
                 _, version = store_item_version(db, _item())
                 for idx, day in enumerate((10, 10, 11)):
                     seq = db.execute(

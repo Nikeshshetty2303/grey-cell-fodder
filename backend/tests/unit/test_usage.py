@@ -8,7 +8,12 @@ import httpx
 from fastapi.testclient import TestClient
 
 from backend.api import usage as usage_api
-from backend.llm.gateway import LLMCall
+from backend.llm.gateway import (
+    UNKNOWN_QUOTA_REQUESTS,
+    LLMCall,
+    free_requests_left,
+    request_budget,
+)
 from backend.main import app
 from backend.model.usage import RunUsage
 from backend.pipeline.refresh import quota_counter
@@ -63,6 +68,30 @@ class UsageStorageTest(TestCase):
             self.assertEqual(units_since("youtube", datetime.now(UTC) + timedelta(hours=1)), 0)
 
 
+class RequestBudgetTest(TestCase):
+    def test_a_run_spends_what_openrouter_has_left_within_the_caps(self) -> None:
+        cases = [
+            # (OpenRouter's remaining, LLM_DAILY_REQUESTS, used today here, budget)
+            (4, "", 0, 4),
+            (40, "", 0, 12),
+            (None, "", 0, UNKNOWN_QUOTA_REQUESTS),
+            (40, "10", 7, 3),
+            (0, "", 0, 0),
+        ]
+        for free_left, cap, used, expected in cases:
+            env = {"LLM_DAILY_REQUESTS": cap, "LLM_RUN_REQUESTS": ""}
+            with self.subTest(free_left=free_left, cap=cap), patch.dict("os.environ", env):
+                self.assertEqual(request_budget(free_left, used), expected)
+
+    def test_the_remaining_count_comes_from_the_key_status(self) -> None:
+        self.assertEqual(free_requests_left(KEY_STATUS), 5)
+        self.assertEqual(
+            free_requests_left({"free_model_daily_requests": {"used": 48, "limit": 50}}), 2
+        )
+        self.assertIsNone(free_requests_left(None))
+        self.assertIsNone(free_requests_left({"is_free_tier": True}))
+
+
 class UsageEndpointTest(TestCase):
     def setUp(self) -> None:
         usage_api._cache.clear()
@@ -99,8 +128,9 @@ class UsageEndpointTest(TestCase):
             self.assertEqual((cards["openrouter"]["used"], cards["openrouter"]["limit"]), (45, 50))
             self.assertEqual(cards["openrouter"]["status"], "warn")
             self.assertIn("Free tier.", cards["openrouter"]["note"])
-            self.assertEqual((cards["judge"]["used"], cards["judge"]["limit"]), (2, 40))
-            self.assertIn("1 failed today", cards["judge"]["note"])
+            self.assertIn("1 failed attempt in this app", cards["openrouter"]["note"])
+            self.assertIn("stops at 40 a day", cards["openrouter"]["note"])
+            self.assertNotIn("judge", cards)
             self.assertEqual((cards["tavily"]["used"], cards["tavily"]["limit"]), (3, 1000))
             self.assertIn("Researcher plan", cards["tavily"]["note"])
             self.assertEqual(cards["youtube"]["used"], 310)
@@ -125,6 +155,6 @@ class UsageEndpointTest(TestCase):
         ):
             cards = {card["service"]: card for card in client.get("/api/usage").json()}
 
-        for service in ("openrouter", "judge", "tavily", "youtube"):
+        for service in ("openrouter", "tavily", "youtube"):
             self.assertEqual(cards[service]["status"], "unavailable", service)
         key_status.assert_not_awaited()

@@ -6,6 +6,7 @@ from pydantic import HttpUrl
 from backend.config.domains import Lane, LaneWeights, QualityConfig
 from backend.model.content import ContentItem, ItemSignals, YouTubeStatistics
 from backend.model.history import SeenInfo
+from backend.model.judgment import Judgment
 from backend.model.sources import ContentType, Provider
 from backend.pipeline.lanes import RankingContext, _raw_engagement, allocate, shortlist
 from backend.pipeline.ranking import Candidate
@@ -81,9 +82,38 @@ class GateTest(TestCase):
             candidate("vlog", "Weekend vlog", followed="creator"),
         ]
 
-        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW)
 
         self.assertCountEqual(titles(selected), ["Building agents in production", "Weekend vlog"])
+
+    def test_anchor_misses_wait_for_the_judge_instead_of_being_dropped(self) -> None:
+        quality = QualityConfig(anchors=["agents"], negatives=["crypto"])
+        ctx = context([lane("feed", 10, max_age_days=30)], quality)
+        ctx.curated = frozenset({"lab"})
+        ctx.judging = True
+        fresh = candidate("fresh", "When does a swarm help", followed="lab")
+        found = candidate("found", "A chess engine in Rust", days=1)
+        old = candidate("old", "An older swarm post", followed="lab", days=60)
+        blocked = candidate("blocked", "Swarms and crypto", followed="lab")
+        pool = [fresh, found, old, blocked]
+
+        self.assertEqual(shortlist(pool, ctx, NOW), [fresh, found])
+        self.assertEqual(allocate(pool, ctx, NOW), [])
+
+        ctx.judgments[("hacker_news", "fresh")] = Judgment(
+            fit=5,
+            depth="practitioner",
+            substance=4,
+            hype=0,
+            vendor_pitch=False,
+            format="opinion",
+            why="Worth reading.",
+        )
+        self.assertEqual(allocate(pool, ctx, NOW), [fresh])
+
+        ctx.judging = False
+        ctx.judgments.clear()
+        self.assertEqual(shortlist(pool, ctx, NOW), [])
 
     def test_video_floor_applies_before_judging_and_selection_even_on_large_channels(self) -> None:
         ctx = context([lane("feed", 10)], QualityConfig(min_video_views=500))
@@ -102,14 +132,14 @@ class GateTest(TestCase):
                     )
                     expected = [video] if views is not None and views >= 500 else []
                     self.assertEqual(shortlist([video], ctx, NOW), expected)
-                    self.assertEqual(allocate([video], ctx, NOW, {}), expected)
+                    self.assertEqual(allocate([video], ctx, NOW), expected)
 
     def test_negative_terms_in_a_long_description_do_not_block_an_item(self) -> None:
         quality = QualityConfig(negatives=["crypto"])
         talk = candidate("talk", "Serving models", snippet="We cover crypto exchanges briefly.")
 
         self.assertEqual(
-            titles(allocate([talk], context([lane("feed", 5)], quality), NOW, {})),
+            titles(allocate([talk], context([lane("feed", 5)], quality), NOW)),
             ["Serving models"],
         )
 
@@ -125,7 +155,7 @@ class GateTest(TestCase):
         unknown = candidate("unknown", "Unknown length", provider="youtube")
 
         selected = allocate(
-            [clip, tagged, talk, unknown], context([lane("feed", 10)], quality), NOW, {}
+            [clip, tagged, talk, unknown], context([lane("feed", 10)], quality), NOW
         )
 
         self.assertCountEqual(titles(selected), ["A long talk", "Unknown length"])
@@ -151,12 +181,12 @@ class GateTest(TestCase):
             video("followed", 12, 10, followed="creator"),
         ]
 
-        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW)
 
         self.assertEqual(titles(selected), ["popular"])
         post = candidate("news", "AI news")
-        self.assertEqual(allocate([post], context([lane("feed", 1)], quality), NOW, {}), [post])
-        self.assertEqual(len(allocate(candidates, context([lane("feed", 10)]), NOW, {})), 4)
+        self.assertEqual(allocate([post], context([lane("feed", 1)], quality), NOW), [post])
+        self.assertEqual(len(allocate(candidates, context([lane("feed", 10)]), NOW)), 4)
 
     def test_only_shorts_and_clips_under_a_minute_are_dropped(self) -> None:
         quality = QualityConfig(min_video_seconds=60)
@@ -177,7 +207,7 @@ class GateTest(TestCase):
             video("tagged", 600, title="A short #shorts upload"),
         ]
 
-        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW, {})
+        selected = allocate(candidates, context([lane("feed", 10)], quality), NOW)
 
         self.assertCountEqual(titles(selected), ["quick-explainer", "talk"])
 
@@ -189,7 +219,7 @@ class GateTest(TestCase):
         }
         candidates = [candidate(key, key) for key in ["read", "stale", "again", "fresh"]]
 
-        selected = allocate(candidates, context([lane("feed", 10)], history=history), NOW, {})
+        selected = allocate(candidates, context([lane("feed", 10)], history=history), NOW)
 
         self.assertEqual(titles(selected), ["fresh", "again"])
 
@@ -202,8 +232,8 @@ class AllocationTest(TestCase):
         news = context([lane("news", 2, weights=weights)])
         evergreen = context([lane("learn", 2, weights=weights, engagement_basis="total")])
 
-        self.assertEqual(titles(allocate([old, fresh], news, NOW, {})), ["Fresh", "Older"])
-        self.assertEqual(titles(allocate([old, fresh], evergreen, NOW, {})), ["Older", "Fresh"])
+        self.assertEqual(titles(allocate([old, fresh], news, NOW)), ["Fresh", "Older"])
+        self.assertEqual(titles(allocate([old, fresh], evergreen, NOW)), ["Older", "Fresh"])
         self.assertEqual(_raw_engagement(old.item, NOW), (10.0, 100.0, None))
 
     def test_points_use_elapsed_days_with_a_one_day_floor(self) -> None:
@@ -219,7 +249,7 @@ class AllocationTest(TestCase):
         paper = candidate("paper", "A paper", provider="arxiv", content_type="paper")
         posts = [candidate(f"post-{i}", f"Post {i}") for i in range(3)]
 
-        selected = allocate([paper, *posts], context([general, research]), NOW, {})
+        selected = allocate([paper, *posts], context([general, research]), NOW)
 
         by_lane = {c.item.title: c.item.lane for c in selected}
         self.assertEqual(by_lane["A paper"], "research")
@@ -227,46 +257,68 @@ class AllocationTest(TestCase):
         # Results follow the profile's lane order, not the fill order.
         self.assertEqual([c.item.lane for c in selected][:2], ["general", "general"])
 
-    def test_a_lane_splits_slots_between_followed_and_discovered_items(self) -> None:
-        followed = [candidate(f"f{i}", f"Followed {i}", followed=f"t{i}") for i in range(5)]
+    def test_while_judging_unread_discoveries_only_top_a_lane_up_to_its_minimum(self) -> None:
+        followed = [candidate(f"f{i}", f"Followed {i}", followed=f"t{i}") for i in range(2)]
         found = [candidate(f"d{i}", f"Found {i}") for i in range(5)]
-        weights = LaneWeights(trust=2.0)
+        ctx = context([lane("feed", 5, min_slots=3)])
+        ctx.judging = True
 
-        selected = allocate(followed + found, context([lane("feed", 4, weights=weights)]), NOW, {})
+        selected = allocate(followed + found, ctx, NOW)
 
         self.assertEqual(sum(1 for c in selected if c.targets), 2)
-        self.assertEqual(len(selected), 4)
+        self.assertEqual(len(selected), 3)
 
-    def test_a_lane_borrows_slots_when_one_side_runs_short(self) -> None:
-        followed = [candidate(f"f{i}", f"Followed {i}", followed=f"t{i}") for i in range(3)]
-        found = [candidate("d0", "Found 0")]
+    def test_unread_items_without_topic_words_still_reach_the_judge(self) -> None:
+        paper = candidate("p", "A new result", provider="arxiv", content_type="paper")
+        ctx = context([lane("research", 4, min_relevance=0.5)], topics={"Agents": ["agents"]})
 
-        selected = allocate(followed + found, context([lane("feed", 4)]), NOW, {})
+        self.assertEqual(allocate([paper], ctx, NOW), [])
+        self.assertEqual(shortlist([paper], ctx, NOW), [paper])
 
-        self.assertEqual(sum(1 for c in selected if c.targets), 3)
-        self.assertEqual(len(selected), 4)
+    def test_a_lane_maximum_grows_with_the_feed_size(self) -> None:
+        posts = [candidate(f"p{i}", f"Post {i}") for i in range(10)]
+        small = RankingContext.build([lane("feed", 3)], QualityConfig(), {}, {}, {}, 20)
+        large = RankingContext.build([lane("feed", 3)], QualityConfig(), {}, {}, {}, 40)
+
+        self.assertEqual(len(allocate(posts, small, NOW)), 3)
+        self.assertEqual(len(allocate(posts, large, NOW)), 6)
 
     def test_a_lane_never_shows_items_older_than_its_maximum_age(self) -> None:
         recent = candidate("new", "New", days=3)
         old = candidate("old", "Old", days=200, followed="author")
 
-        selected = allocate([recent, old], context([lane("latest", 5, max_age_days=14)]), NOW, {})
+        selected = allocate([recent, old], context([lane("latest", 5, max_age_days=14)]), NOW)
 
         self.assertEqual(titles(selected), ["New"])
 
     def test_one_followed_source_cannot_fill_a_lane(self) -> None:
         posts = [candidate(f"p{i}", f"Post {i}", followed="author") for i in range(5)]
 
-        selected = allocate(posts, context([lane("feed", 5, max_per_target=2)]), NOW, {})
+        selected = allocate(posts, context([lane("feed", 5, max_per_target=2)]), NOW)
 
         self.assertEqual(len(selected), 2)
 
-    def test_provider_caps_limit_the_whole_feed(self) -> None:
-        posts = [candidate(f"p{i}", f"Post {i}") for i in range(5)]
+    def test_each_pick_from_a_provider_makes_the_next_one_cost_more(self) -> None:
+        stories = [candidate(f"h{i}", f"Story {i}", days=0.1) for i in range(3)]
+        posts = [
+            candidate(f"b{i}", f"Post {i}", provider="blogs", content_type="article", days=0.3)
+            for i in range(3)
+        ]
 
-        selected = allocate(posts, context([lane("feed", 5)]), NOW, {"hacker_news": 2})
+        selected = allocate(stories + posts, context([lane("feed", 4)]), NOW)
 
-        self.assertEqual(len(selected), 2)
+        self.assertEqual(
+            sorted(c.item.provider for c in selected), ["blogs"] * 2 + ["hacker_news"] * 2
+        )
+
+    def test_a_source_weight_moves_its_items_up_or_down(self) -> None:
+        story = candidate("h", "Story", days=0.1)
+        post = candidate("b", "Post", provider="blogs", content_type="article", days=0.1)
+        ctx = RankingContext.build(
+            [lane("feed", 1)], QualityConfig(), {}, {}, {}, 20, source_weights={"blogs": "more"}
+        )
+
+        self.assertEqual(titles(allocate([story, post], ctx, NOW)), ["Post"])
 
     def test_discoveries_need_the_lane_minimum_relevance_but_followed_items_do_not(self) -> None:
         topics = {"Agents": ["agents"]}
@@ -277,7 +329,7 @@ class AllocationTest(TestCase):
             candidate("mine", "Something else too", followed="creator"),
         ]
 
-        selected = allocate(candidates, context([strict], topics=topics), NOW, {})
+        selected = allocate(candidates, context([strict], topics=topics), NOW)
 
         self.assertCountEqual(titles(selected), ["Agents at scale", "Something else too"])
 
@@ -298,7 +350,6 @@ class AllocationTest(TestCase):
             [followed, points],
             context([lane("feed", 5)], topics=topics, names={"lambert": "Nathan Lambert"}),
             NOW,
-            {},
         )
 
         reasons = {c.item.title: c.item.reasons for c in selected}
@@ -332,12 +383,11 @@ class AllocationTest(TestCase):
         )
         weights = LaneWeights(engagement=1.0)
 
-        news = allocate([classic, fresh], context([lane("n", 2, weights=weights)]), NOW, {})
+        news = allocate([classic, fresh], context([lane("n", 2, weights=weights)]), NOW)
         evergreen = allocate(
             [classic, fresh],
             context([lane("e", 2, weights=weights, engagement_basis="total")]),
             NOW,
-            {},
         )
 
         self.assertEqual(titles(news), ["Fresh explainer", "Classic course"])
@@ -352,7 +402,7 @@ class AllocationTest(TestCase):
         )
         lane_ = lane("e", 2, weights=LaneWeights(engagement=1.0), engagement_basis="total")
 
-        selected = allocate([meh, loved], context([lane_]), NOW, {})
+        selected = allocate([meh, loved], context([lane_]), NOW)
 
         self.assertEqual(titles(selected), ["Loved", "Meh"])
 
@@ -364,7 +414,7 @@ class AllocationTest(TestCase):
             candidate("mid", "Mid", signals=ItemSignals(points=200)),
         ]
 
-        selected = allocate(posts, context([lane("feed", 3, weights=weights)]), NOW, {})
+        selected = allocate(posts, context([lane("feed", 3, weights=weights)]), NOW)
 
         self.assertEqual(titles(selected), ["High", "Mid", "Low"])
 
@@ -403,9 +453,7 @@ class OtherDomainTest(TestCase):
             days=200,
         )
 
-        selected = allocate(
-            [history, opening], context([happening, essays], topics=topics), NOW, {}
-        )
+        selected = allocate([history, opening], context([happening, essays], topics=topics), NOW)
 
         self.assertEqual(
             {c.item.title: c.item.lane for c in selected},

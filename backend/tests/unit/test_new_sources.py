@@ -41,9 +41,8 @@ def transport(body: str | bytes | list[object], seen: list[httpx.Request]) -> ht
 
 
 class HuggingFacePapersTest(IsolatedAsyncioTestCase):
-    async def test_small_display_cap_keeps_the_whole_configured_pool_for_ranking(self) -> None:
+    async def test_the_whole_configured_pool_is_fetched_for_ranking(self) -> None:
         source = next(s for s in load_sources() if s.name == "hf_papers")
-        source.display_limit = 1
         requested: list[int] = []
 
         async def fetch(target: SourceTarget, client: httpx.AsyncClient) -> list[ContentItem]:
@@ -63,10 +62,12 @@ class HuggingFacePapersTest(IsolatedAsyncioTestCase):
             items, _ = await refresh_feed([source], DiscoveryConfig(), ranking=context(lane))
 
         self.assertEqual(requested, [40])
-        self.assertEqual([item.external_id for item in items], ["2612.00040"])
+        # One target fills at most two places in a lane at this feed size.
+        self.assertEqual([item.external_id for item in items], ["2612.00040", "2612.00039"])
 
     async def test_reads_upvotes_comments_and_the_ai_summary(self) -> None:
         seen: list[httpx.Request] = []
+        thumbnail = "https://cdn-thumbnails.huggingface.co/social-thumbnails/papers/2612.00001.png"
         entries = [
             {
                 "paper": {
@@ -78,6 +79,15 @@ class HuggingFacePapersTest(IsolatedAsyncioTestCase):
                     "summary": "The long abstract.",
                 },
                 "numComments": 3,
+                "thumbnail": thumbnail,
+            },
+            {
+                "paper": {
+                    "id": "2612.00002",
+                    "title": "An agent benchmark",
+                    "publishedAt": "2026-12-09T08:00:00.000Z",
+                },
+                "thumbnail": "https://[invalid",
             },
             {"paper": {"title": "No identifier"}},
             "not an entry",
@@ -86,9 +96,12 @@ class HuggingFacePapersTest(IsolatedAsyncioTestCase):
             items = await fetch_hf_papers(target(fetch_limit=500), client)
 
         self.assertEqual(seen[0].url.params["limit"], "100")
-        self.assertEqual([item.external_id for item in items], ["2612.00001"])
+        self.assertEqual([item.external_id for item in items], ["2612.00001", "2612.00002"])
         paper = items[0]
         self.assertEqual(paper.provider, "hf_papers")
+        self.assertEqual(str(paper.cover_url), thumbnail)
+        self.assertIsNone(items[1].cover_url)
+        self.assertEqual(len(seen), 1)
         self.assertEqual(str(paper.url), "https://huggingface.co/papers/2612.00001")
         self.assertEqual(paper.snippet, "A short machine summary.")
         self.assertEqual(paper.signals, ItemSignals(points=42, comments=3))
@@ -104,12 +117,32 @@ ATOM = """<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>
 ENTRY = (
     "<entry><id>tag:github.com,2008:Repository/1/{tag}</id><title>{tag}</title>"
     '<link href="https://github.com/o/r/releases/tag/{tag}"/>'
+    '<link rel="enclosure" type="image/png" href="https://example.com/{tag}.png"/>'
     "<updated>2026-12-0{day}T10:00:00Z</updated>"
     '<content type="html">Release notes for {tag}</content></entry>'
 )
 
 
 class BlogAndReleaseTest(IsolatedAsyncioTestCase):
+    async def test_covers_use_only_the_feed_and_keep_articles_with_bad_images(self) -> None:
+        seen: list[httpx.Request] = []
+        feed = Path(__file__).parents[1] / "fixtures" / "article_covers.xml"
+        async with httpx.AsyncClient(transport=transport(feed.read_bytes(), seen)) as client:
+            items = await fetch_blog(target(target="https://example.com/feed.xml"), client)
+
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(
+            {item.title: str(item.cover_url) if item.cover_url else None for item in items},
+            {
+                "Cover": "https://example.com/cover.jpeg",
+                "Enclosure": "https://cdn.example.com/post.jpg",
+                "Media": "https://cdn.example.com/chart.webp",
+                "Body": "https://example.com/post/diagram.png?a=1&b=2",
+                "Summary": "https://example.com/summary.png",
+                "Text only": None,
+            },
+        )
+
     async def test_blog_feeds_skip_entries_without_a_date(self) -> None:
         async with httpx.AsyncClient(transport=transport(RSS, [])) as client:
             items = await fetch_blog(target(target="https://example.com/feed.xml"), client)
@@ -130,6 +163,8 @@ class BlogAndReleaseTest(IsolatedAsyncioTestCase):
         self.assertEqual(items[0].title, "vLLM v1.5 released")
         self.assertEqual(items[0].content_type, "repository")
         self.assertEqual(items[0].snippet, "Release notes for v1.5")
+        self.assertEqual(str(items[0].cover_url), "https://example.com/v1.5.png")
+        self.assertEqual(len(seen), 1)
         self.assertGreater(items[0].published_at, items[1].published_at)
 
     async def test_a_repository_must_look_like_owner_slash_name(self) -> None:
@@ -195,7 +230,7 @@ class CuratedPoolTest(TestCase):
         off_topic = candidate("off", "A new GPU for gaming", targets={"pool"})
 
         selected = allocate(
-            [on_topic, off_topic], context(self.lane, curated=frozenset({"pool"})), NOW, {}
+            [on_topic, off_topic], context(self.lane, curated=frozenset({"pool"})), NOW
         )
 
         self.assertEqual([c.item.title for c in selected], ["New ideas for agents"])
@@ -210,9 +245,7 @@ class CuratedPoolTest(TestCase):
         )
         on_topic = candidate("topic", "Better evals for agents", targets={"pool"})
 
-        selected = allocate(
-            [promo, on_topic], context(self.lane, curated=frozenset({"pool"})), NOW, {}
-        )
+        selected = allocate([promo, on_topic], context(self.lane, curated=frozenset({"pool"})), NOW)
 
         self.assertEqual([c.item.external_id for c in selected], ["topic"])
 
@@ -220,9 +253,7 @@ class CuratedPoolTest(TestCase):
         plain = candidate("plain", "Better evals in practice", targets={"pool"})
         found = candidate("found", "Better evals in practice")
 
-        selected = allocate(
-            [plain, found], context(self.lane, curated=frozenset({"pool"})), NOW, {}
-        )
+        selected = allocate([plain, found], context(self.lane, curated=frozenset({"pool"})), NOW)
 
         # Discoveries need a topic match for this lane. A curated pick starts with some.
         self.assertEqual([c.item.external_id for c in selected], ["plain"])
@@ -230,7 +261,7 @@ class CuratedPoolTest(TestCase):
     def test_a_followed_source_is_not_treated_as_a_pool(self) -> None:
         mine = candidate("mine", "A quiet weekend", targets={"me"})
 
-        selected = allocate([mine], context(self.lane, curated=frozenset({"pool"})), NOW, {})
+        selected = allocate([mine], context(self.lane, curated=frozenset({"pool"})), NOW)
 
         self.assertEqual(selected[0].item.reasons[0], "You follow Me")
 
@@ -247,7 +278,7 @@ class CuratedPoolTest(TestCase):
         other = candidate("2612.00002", "Other agents paper", provider="arxiv")
 
         selected = allocate(
-            [arxiv, hugging, other], context(lane, curated=frozenset({"pool"})), NOW, {}
+            [arxiv, hugging, other], context(lane, curated=frozenset({"pool"})), NOW
         )
 
         self.assertCountEqual(
@@ -290,9 +321,9 @@ class PaperHistoryTest(TestCase):
         other = candidate("2612.00002", "Other agents", provider="arxiv")
         article = candidate("2612.00001", "Agents", provider="blogs")
         pool = [self.arxiv, self.hf, self.revised, other, article]
-        self.assertEqual(allocate(pool, ctx, NOW, {}), [other, article])
+        self.assertEqual(allocate(pool, ctx, NOW), [other, article])
         ctx.history = seen_history("other-domain")
-        self.assertEqual(allocate([self.arxiv], ctx, NOW, {}), [self.arxiv])
+        self.assertEqual(allocate([self.arxiv], ctx, NOW), [self.arxiv])
 
     def test_versions_share_distinct_days_and_new_badges_but_keep_archive_ids(self) -> None:
         copies = [self.arxiv, self.hf, self.revised]
@@ -303,9 +334,9 @@ class PaperHistoryTest(TestCase):
         ctx = context(self.lane)
         ctx.history = seen_history("demo")
         self.assertEqual([info.shown for info in ctx.history.values()], [2])
-        self.assertEqual(allocate([self.hf], ctx, NOW, {}), [self.hf])
+        self.assertEqual(allocate([self.hf], ctx, NOW), [self.hf])
         ctx.quality.max_repeat_views = 2
-        self.assertEqual(allocate([self.hf, self.arxiv], ctx, NOW, {}), [])
+        self.assertEqual(allocate([self.hf, self.arxiv], ctx, NOW), [])
         archived = [run.items[0] for run in reversed(list_runs("demo"))]
         self.assertFalse(any(item.is_new for item in archived))
         self.assertEqual(

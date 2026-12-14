@@ -143,22 +143,28 @@ class LaneWeights(BaseModel):
 
 
 class Lane(BaseModel):
-    """One reading intent in a domain: its own sources, freshness, scoring, and slot count."""
+    """One reading intent in a domain: its own sources, freshness, scoring, and size.
+
+    `slots` is the most the lane shows at a feed size of about 20, and grows with the size.
+    Items over the quality bar fill it; below the bar, items only top the lane up to
+    `min_slots`.
+    """
 
     id: LaneId
     name: ConceptName
     description: str = Field(default="", max_length=160)  # one line: what this lane is for
     slots: int = Field(gt=0, le=50)
+    min_slots: int = Field(default=2, ge=0, le=50)
     providers: list[Provider] = Field(default_factory=list)  # empty means any provider
     content_types: list[ContentType] = Field(default_factory=list)  # empty means any type
     # Judged formats that belong in another lane. Unjudged items are not affected.
     exclude_formats: list[Format] = Field(default_factory=list)
     half_life_days: float = Field(default=7.0, gt=0)
     max_age_days: float | None = Field(default=None, gt=0)  # older items are never eligible
-    followed_share: int = Field(default=50, ge=0, le=100)  # percent of slots for followed sources
     # rate: views or points per day, for news. total: views and like ratio, for evergreen items.
     engagement_basis: Literal["rate", "total"] = "rate"
-    max_per_target: int = Field(default=2, gt=0)  # keeps one followed author from filling a lane
+    # Keeps one followed author from filling a lane. Grows with the feed size.
+    max_per_target: int = Field(default=2, gt=0)
     min_relevance: float = Field(default=0.0, ge=0, le=1)  # applies to discoveries only
     cues: list[Term] = Field(default_factory=list, max_length=40)
     weights: LaneWeights = Field(default_factory=LaneWeights)
@@ -184,6 +190,9 @@ class QualityConfig(BaseModel):
     # Added to noise when the judge rates an item at this depth, e.g. {"intro": 0.4}.
     depth_penalty: dict[str, float] = Field(default_factory=dict)
     max_repeat_views: int = Field(default=3, gt=0)  # unopened items go after this many days shown
+    # The quality bar: the judge's fit an item needs to be shown beyond a lane's minimum.
+    bar_fit: int = Field(default=3, ge=0, le=5)
+    bar_fit_followed: int = Field(default=2, ge=0, le=5)
 
     @field_validator("hype_patterns")
     @classmethod

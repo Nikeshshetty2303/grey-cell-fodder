@@ -28,7 +28,7 @@ runs, even when all three were on the same day.
   |---|---|---|---|
   | Useful, saved | up | up | |
   | Opened | up a quarter as much | up a quarter as much | |
-  | Skip: clickbait, or no reason | down | | |
+  | Skip: clickbait, slop, or no reason | down | | |
   | Skip: off-topic | down | down | |
   | Skip: too basic | | | penalise intro more |
   | Skip: too advanced | | | penalise intro less, advanced more |

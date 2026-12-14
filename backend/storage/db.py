@@ -165,6 +165,7 @@ MIGRATIONS = (
            LEFT JOIN memory_resets m ON m.domain = s.domain
            WHERE m.reset_at IS NULL OR s.saved_at > m.reset_at""",
     ),
+    ("ALTER TABLE feed_runs ADD COLUMN funnel TEXT",),
 )
 
 

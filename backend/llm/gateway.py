@@ -14,13 +14,19 @@ API_URL = "https://openrouter.ai/api/v1/chat/completions"
 FREE_ROUTER = "openrouter/free"  # OpenRouter picks an available free model
 DEFAULT_MODELS = ("meta/muse-ember-1.1:free", "nvidia/nemotron-3.5-super-vl:free", FREE_ROUTER)
 KEY_URL = "https://openrouter.ai/api/v1/key"
-# The free tier allows 50 requests a day. Leave room for the reader's other use of the key.
-DAILY_REQUESTS = 40
-RUN_REQUESTS = 6
+RUN_REQUESTS = 12
+# When OpenRouter cannot say how many free requests are left, the day's quota may be nearly
+# gone, so a run spends only a few.
+UNKNOWN_QUOTA_REQUESTS = 3
 
 
-def daily_request_cap() -> int:
-    return int(os.getenv("LLM_DAILY_REQUESTS") or DAILY_REQUESTS)
+def daily_request_cap() -> int | None:
+    """An optional cap of the reader's own, to keep some of a shared key's quota for other use.
+
+    Without it, OpenRouter's own free limit is the daily budget.
+    """
+    raw = os.getenv("LLM_DAILY_REQUESTS", "").strip()
+    return int(raw) if raw else None
 
 
 def run_request_cap() -> int:
@@ -40,6 +46,28 @@ async def fetch_key_status(api_key: str, client: httpx.AsyncClient) -> dict[str,
     except (httpx.HTTPError, ValueError, AttributeError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def free_requests_left(status: dict[str, Any] | None) -> int | None:
+    """Free requests the key has left today, from `fetch_key_status`, or None when unknown."""
+    free = (status or {}).get("free_model_daily_requests")
+    if not isinstance(free, dict):
+        return None
+    remaining, used, limit = free.get("remaining"), free.get("used"), free.get("limit")
+    if isinstance(remaining, int):
+        return max(0, remaining)
+    if isinstance(used, int) and isinstance(limit, int):
+        return max(0, limit - used)
+    return None
+
+
+def request_budget(free_left: int | None, used_today: int) -> int:
+    """Requests one run may make: what OpenRouter has left, the run cap, and the reader's own
+    daily cap when one is set."""
+    limits = [run_request_cap(), UNKNOWN_QUOTA_REQUESTS if free_left is None else free_left]
+    if (cap := daily_request_cap()) is not None:
+        limits.append(cap - used_today)
+    return max(0, min(limits))
 
 
 def is_free(model: str) -> bool:

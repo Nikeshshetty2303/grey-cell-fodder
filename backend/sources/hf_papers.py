@@ -5,6 +5,7 @@ from pydantic import HttpUrl, ValidationError
 
 from ..model.content import ContentItem, ItemSignals
 from ..model.sources import SourceTarget
+from ._covers import cover_url
 
 API_URL = "https://huggingface.co/api/daily_papers"
 MAX_LIMIT = 100  # the most the endpoint returns in one request
@@ -33,6 +34,7 @@ async def fetch_hf_papers(target: SourceTarget, client: httpx.AsyncClient) -> li
                     content_type="paper",
                     title=title,
                     url=HttpUrl(f"https://huggingface.co/papers/{paper_id}"),
+                    cover_url=cover_url(entry.get("thumbnail")),
                     published_at=datetime.fromisoformat(posted),
                     snippet=paper.get("ai_summary") or paper.get("summary"),
                     signals=ItemSignals(

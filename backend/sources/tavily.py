@@ -7,9 +7,10 @@ from html import unescape
 from html.parser import HTMLParser
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, HttpUrl, ValidationError
 
 from ..model.content import ContentItem
+from ._covers import cover_url
 from .substack import HOSTED_PUBLICATION
 
 SEARCH_URL = "https://api.tavily.com/search"
@@ -49,10 +50,11 @@ class SearchResponse(BaseModel):
     results: list[object] = Field(default_factory=list)
 
 
-class _PublicationDate(HTMLParser):
+class _PostMetadata(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.value: str | None = None
+        self.published: str | None = None
+        self.image: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "meta":
@@ -60,7 +62,9 @@ class _PublicationDate(HTMLParser):
             if meta.get("property") == "article:published_time" or meta.get("itemprop") == (
                 "datePublished"
             ):
-                self.value = meta.get("content") or self.value
+                self.published = meta.get("content") or self.published
+            elif meta.get("property") == "og:image":
+                self.image = meta.get("content") or self.image
 
 
 def _parse_date(value: str | None) -> datetime | None:
@@ -92,20 +96,22 @@ def _post_url(value: str) -> httpx.URL | None:
     return url.copy_with(path=url.path.rstrip("/"), query=None, fragment=None)
 
 
-async def _original_date(url: httpx.URL, client: httpx.AsyncClient) -> datetime | None:
+async def _post_metadata(
+    url: httpx.URL, client: httpx.AsyncClient
+) -> tuple[datetime | None, HttpUrl | None]:
     try:
         async with client.stream("GET", url, follow_redirects=False, timeout=5.0) as response:
             response.raise_for_status()
-            metadata = _PublicationDate()
+            metadata = _PostMetadata()
             characters = 0
             async for chunk in response.aiter_text(chunk_size=8192):
                 metadata.feed(chunk)
                 characters += len(chunk)
-                if metadata.value or characters >= 131_072:
+                if metadata.published or characters >= 131_072:
                     break
-            return _parse_date(metadata.value)
+            return _parse_date(metadata.published), cover_url(metadata.image, str(url))
     except httpx.HTTPError:
-        return None
+        return None, None
 
 
 async def search_substack(
@@ -139,7 +145,8 @@ async def search_substack(
             posts.setdefault(url, result)
 
     async def normalize(url: httpx.URL, result: SearchResult) -> ContentItem | None:
-        published = await _original_date(url, client) or _parse_date(result.published_date)
+        published, image = await _post_metadata(url, client)
+        published = published or _parse_date(result.published_date)
         if published is None or not now - POST_WINDOW <= published <= now:
             return None
         return ContentItem.model_validate(
@@ -150,6 +157,7 @@ async def search_substack(
                 "title": unescape(result.title.strip()),
                 "url": str(url),
                 "published_at": published,
+                "cover_url": image,
                 "snippet": result.content or None,
             }
         )

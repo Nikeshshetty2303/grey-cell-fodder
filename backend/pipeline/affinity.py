@@ -21,6 +21,7 @@ SOURCE_SIGNAL: dict[ReactionKind, float] = {
     "open": 0.25,
     "down": -1.0,
     "clickbait": -1.0,
+    "slop": -1.0,
     "off_topic": -1.0,
 }
 TOPIC_SIGNAL: dict[ReactionKind, float] = {

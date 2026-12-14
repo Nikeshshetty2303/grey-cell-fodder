@@ -275,7 +275,7 @@ class JudgedRankingTest(TestCase):
             ("blogs", "gem"): judgment(fit=5, substance=5),
         }
 
-        selected = allocate([pitch, gem], self.context(judgments), NOW, {})
+        selected = allocate([pitch, gem], self.context(judgments), NOW)
 
         # The pitch matched a topic word but sells something. The gem matched none.
         self.assertEqual([c.item.external_id for c in selected], ["gem"])
@@ -289,9 +289,25 @@ class JudgedRankingTest(TestCase):
             ("blogs", "launch"): judgment(vendor_pitch=True, substance=1, format="release"),
         }
 
-        selected = allocate([talk, launch], self.context(judgments), NOW, {})
+        selected = allocate([talk, launch], self.context(judgments), NOW)
 
         self.assertCountEqual([c.item.external_id for c in selected], ["talk", "launch"])
+
+    def test_a_launch_post_is_not_dropped_or_marked_down_for_being_introductory(self) -> None:
+        launch = Candidate(item("launch", "Introducing a new agents model"), {("id", "launch")})
+        essay = Candidate(item("essay", "Agents explained"), {("id", "essay")})
+        judgments = {
+            ("blogs", "launch"): judgment(fit=3, depth="intro", substance=1, format="release"),
+            ("blogs", "essay"): judgment(fit=3, depth="intro", substance=1, format="opinion"),
+        }
+        quality = QualityConfig(depth_penalty={"intro": 0.4}, drop_thin_intro=True)
+        ctx = RankingContext.build(
+            [self.lane], quality, {"Agents": ["agents"]}, {}, {}, 10, judgments=judgments
+        )
+
+        self.assertEqual(
+            [c.item.external_id for c in allocate([launch, essay], ctx, NOW)], ["launch"]
+        )
 
     def test_weak_and_thin_intro_discoveries_are_dropped_when_configured(self) -> None:
         names = ["weak", "thin", "solid-intro", "good"]
@@ -307,7 +323,7 @@ class JudgedRankingTest(TestCase):
             [self.lane], quality, {"Agents": ["agents"]}, {}, {}, 10, judgments=judgments
         )
 
-        selected = allocate(candidates, ctx, NOW, {})
+        selected = allocate(candidates, ctx, NOW)
 
         self.assertCountEqual([c.item.external_id for c in selected], ["solid-intro", "good"])
 
@@ -319,7 +335,7 @@ class JudgedRankingTest(TestCase):
             ("blogs", "good"): judgment(fit=5),
         }
 
-        selected = allocate([mine, good], self.context(judgments), NOW, {})
+        selected = allocate([mine, good], self.context(judgments), NOW)
 
         self.assertEqual([c.item.external_id for c in selected], ["good", "mine"])
 
@@ -344,9 +360,7 @@ class JudgedRankingTest(TestCase):
             [news, reads], QualityConfig(), {}, {}, {}, 10, judgments=judgments
         )
 
-        lanes = {
-            c.item.external_id: c.item.lane for c in allocate([launch, essay, talk], ctx, NOW, {})
-        }
+        lanes = {c.item.external_id: c.item.lane for c in allocate([launch, essay, talk], ctx, NOW)}
 
         self.assertEqual(lanes, {"launch": "news", "essay": "reads", "talk": "news"})
 
@@ -503,7 +517,7 @@ class SecondPassTest(IsolatedAsyncioTestCase):
             patch("backend.pipeline.refresh.find_discussion", AsyncMock(return_value=None)),
         ):
             async with httpx.AsyncClient() as client:
-                await refresh._judge([first, backup], ctx, run, client, NOW, {})
+                await refresh._judge([first, backup], ctx, run, client, NOW)
 
         self.assertEqual(judge.await_count, 2)
         self.assertEqual([i.external_id for i in judge.await_args_list[1].args[0]], ["backup"])

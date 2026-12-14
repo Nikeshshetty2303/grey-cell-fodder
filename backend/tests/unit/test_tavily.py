@@ -57,7 +57,11 @@ class TavilySubstackTest(IsolatedAsyncioTestCase):
             else:
                 return httpx.Response(404)
             return httpx.Response(
-                200, text=f'<meta property="article:published_time" content="{date}">'
+                200,
+                text=(
+                    '<meta property="og:image" content="https://cdn.example.com/post.png">'
+                    f'<meta property="article:published_time" content="{date}">'
+                ),
             )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -65,4 +69,6 @@ class TavilySubstackTest(IsolatedAsyncioTestCase):
         self.assertEqual([item.title for item in items], ["recent", "estimate"])
         self.assertEqual(items[0].published_at, datetime(2026, 12, 1, 12, tzinfo=UTC))
         self.assertEqual(str(items[0].url), "https://example.substack.com/p/recent")
+        self.assertEqual(str(items[0].cover_url), "https://cdn.example.com/post.png")
+        self.assertIsNone(items[1].cover_url)
         self.assertEqual(len(urls), 5)

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -17,6 +17,8 @@ from backend.pipeline.judge import JudgeRun
 from backend.pipeline.refresh import FETCHERS
 from backend.storage.judgments import llm_requests_today
 from backend.storage.run_history import list_runs, save_run
+
+FREE_LEFT = {"free_model_daily_requests": {"used": 0, "limit": 50, "remaining": 50}}
 
 
 def _item(external_id: str, title: str) -> ContentItem:
@@ -64,6 +66,7 @@ class ConcurrentRunTest(IsolatedAsyncioTestCase):
                 },
             ),
             patch("backend.api.feed.openrouter_key", return_value="mock"),
+            patch("backend.api.feed.fetch_key_status", AsyncMock(return_value=FREE_LEFT)),
             patch("backend.api.feed.refresh_feed", side_effect=collect),
         ):
             async with httpx.AsyncClient(

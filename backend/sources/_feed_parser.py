@@ -4,6 +4,7 @@ import feedparser
 
 from ..model.content import ContentItem
 from ..model.sources import ContentType, Provider
+from ._covers import feed_cover
 
 
 def read_feed(
@@ -28,6 +29,7 @@ def read_feed(
                 title=entry.title,
                 url=entry.link,
                 published_at=datetime(year, month, day, hour, minute, second, tzinfo=UTC),
+                cover_url=feed_cover(entry),
                 snippet=entry.get("summary"),
                 body=(entry.get("content") or [{}])[0].get("value") or None,
             )

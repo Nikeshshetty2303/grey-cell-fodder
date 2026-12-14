@@ -29,6 +29,7 @@ SKIPS = {
     "down": "no reason given",
     "off_topic": "off-topic",
     "clickbait": "clickbait or hype",
+    "slop": "slop",
     "seen_it": "seen it",
     "too_basic": "too basic",
     "too_advanced": "too advanced",

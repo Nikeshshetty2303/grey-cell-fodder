@@ -69,6 +69,7 @@ class DomainProfileTest(TestCase):
         youtube = next(source for source in sources if source.name == "youtube")
 
         self.assertEqual([target.target for target in youtube.targets], ["@ExampleChannel"])
-        self.assertEqual(youtube.display_limit, 4)
+        # A limit saved before ADR 0035 becomes a weight.
+        self.assertEqual(youtube.weight, "less")
         self.assertEqual(sum(len(source.targets) for source in sources), 1)
         self.assertFalse(profile.discovery.queries)

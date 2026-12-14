@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Article covers</title>
+    <item>
+      <title>Cover</title><link>https://example.com/post/1</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <media:thumbnail url="/cover.jpeg" width="450" height="250"/>
+      <description><![CDATA[<img src="https://example.com/other.jpg">]]></description>
+    </item>
+    <item>
+      <title>Enclosure</title><link>https://example.com/post/2</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <enclosure url="https://cdn.example.com/post.mp3" type="audio/mpeg"/>
+      <enclosure url="https://cdn.example.com/post.jpg" type="image/jpeg"/>
+    </item>
+    <item>
+      <title>Media</title><link>https://example.com/post/3</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <media:thumbnail url="/tiny.png" width="1" height="1"/>
+      <media:content url="//cdn.example.com/chart.webp" medium="image"/>
+    </item>
+    <item>
+      <title>Body</title><link>https://example.com/post/4</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <content:encoded><![CDATA[
+        <img src="/avatar.jpg"><img height="1" src="/view.gif">
+        <img src="diagram.png?a=1&amp;b=2" width="800" height="420">
+      ]]></content:encoded>
+    </item>
+    <item>
+      <title>Summary</title><link>https://example.com/post/5</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <media:thumbnail url="https://[invalid"/>
+      <description><![CDATA[<img src="/summary.png">]]></description>
+    </item>
+    <item>
+      <title>Text only</title><link>https://example.com/post/6</link>
+      <pubDate>Thu, 10 Dec 2026 10:00:00 GMT</pubDate>
+      <media:thumbnail url="javascript:alert(1)"/>
+      <description><![CDATA[
+        <img src="/logo.svg"><img src="/pixel.gif"><img src="https://127.0.0.1/image.jpg">
+        <img src="https://cdn.example.com/site.png" alt="Author avatar">
+      ]]></description>
+    </item>
+  </channel>
+</rss>

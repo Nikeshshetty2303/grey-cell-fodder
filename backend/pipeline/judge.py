@@ -10,7 +10,8 @@ from ..llm.gateway import Gateway
 from ..model.content import ContentItem
 from ..model.judgment import PERSONA_CHARS, Judgment
 
-BATCH_SIZE = 10
+# The free tier counts requests, not tokens, so larger groups read more items a day.
+BATCH_SIZE = 20
 MAX_CONCURRENT = 3
 # A run should not wait on a slow free model. Unjudged items fall back to the heuristics and
 # are judged on a later run.

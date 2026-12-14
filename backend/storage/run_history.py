@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from pydantic import AwareDatetime, BaseModel, Field
@@ -12,7 +13,7 @@ from ..model.youtube_discovery import YouTubeDiscovery, YouTubeTrace
 from .db import database
 from .seen import stored_history_key
 
-RANKER_VERSION = "lanes-v4"
+RANKER_VERSION = "lanes-v5"
 
 
 class RunItem(ContentItem):
@@ -26,6 +27,7 @@ class SavedRun(BaseModel):
     coverage: dict[str, tuple[int, int]]
     items: list[RunItem] = Field(default_factory=list)
     youtube_discovery: YouTubeDiscovery | None = None
+    funnel: dict[str, Any] | None = None
 
 
 def store_item_version(db: sqlite3.Connection, item: ContentItem) -> tuple[int, int]:
@@ -60,6 +62,7 @@ def save_run(
     coverage: dict[str, tuple[int, int]],
     items: list[ContentItem],
     youtube_trace: YouTubeTrace | None = None,
+    funnel: dict[str, Any] | None = None,
 ) -> SavedRun:
     with database() as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -86,11 +89,12 @@ def save_run(
             youtube_discovery=YouTubeDiscovery(**youtube_trace.model_dump())
             if youtube_trace
             else None,
+            funnel=funnel,
         )
         sequence = db.execute(
             """INSERT INTO feed_runs
-               (id, domain, at, discover, coverage, ranker_version, youtube_discovery)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (id, domain, at, discover, coverage, ranker_version, youtube_discovery, funnel)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 run.id,
                 domain,
@@ -99,6 +103,7 @@ def save_run(
                 json.dumps(coverage),
                 RANKER_VERSION,
                 youtube_trace.model_dump_json() if youtube_trace else None,
+                json.dumps(funnel) if funnel is not None else None,
             ),
         ).lastrowid
         for position, item in enumerate(items):
@@ -124,7 +129,7 @@ def save_run(
 def list_runs(domain: str) -> list[SavedRun]:
     with database() as db:
         rows = db.execute(
-            """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, v.content,
+            """SELECT r.id, r.at, r.discover, r.coverage, r.youtube_discovery, r.funnel, v.content,
                       ri.is_new, ri.lane, ri.reasons, j.judgment
                FROM feed_runs r
                LEFT JOIN feed_run_items ri ON ri.run_sequence = r.sequence
@@ -149,6 +154,7 @@ def list_runs(domain: str) -> list[SavedRun]:
                     youtube_discovery=YouTubeDiscovery.model_validate_json(trace)
                     if trace
                     else None,
+                    funnel=json.loads(row["funnel"]) if row["funnel"] else None,
                 )
                 runs[run.id] = run
             if row["content"] is not None:

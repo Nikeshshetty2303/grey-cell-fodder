@@ -10,6 +10,10 @@ Provider = Literal[
 ContentType = Literal["video", "article", "paper", "post", "repository"]
 TargetKind = Literal["channel", "feed", "search", "account", "community"]
 YouTubeSearchOrder = Literal["relevance", "viewCount"]
+# How much the reader wants from a source. A score adjustment, never a hard cap.
+SourceWeight = Literal["more", "normal", "less"]
+# About how many items a run shows. Lane maximums scale with it.
+FeedSize = Literal[20, 40, 60]
 
 
 class SourceTarget(BaseModel):
@@ -29,6 +33,6 @@ class SourceTarget(BaseModel):
 class Source(BaseModel):
     name: Provider
     default_content_type: ContentType
-    display_limit: PositiveInt | None = None
+    weight: SourceWeight = "normal"
     enabled: bool = True
     targets: list[SourceTarget] = Field(default_factory=list)

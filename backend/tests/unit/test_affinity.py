@@ -101,7 +101,7 @@ class LearnTest(TestCase):
             preferences=preferences,
         )
 
-        selected = allocate(candidates, ctx, NOW, {})
+        selected = allocate(candidates, ctx, NOW)
 
         self.assertEqual([c.item.external_id for c in selected], ["good", "new", "bad"])
 

@@ -1,28 +1,23 @@
 {
   "youtube": {
     "name": "youtube",
-    "default_content_type": "video",
-    "display_limit": 10
+    "default_content_type": "video"
   },
   "arxiv": {
     "name": "arxiv",
-    "default_content_type": "paper",
-    "display_limit": 10
+    "default_content_type": "paper"
   },
   "substack": {
     "name": "substack",
-    "default_content_type": "article",
-    "display_limit": 10
+    "default_content_type": "article"
   },
   "hacker_news": {
     "name": "hacker_news",
-    "default_content_type": "post",
-    "display_limit": 10
+    "default_content_type": "post"
   },
   "hf_papers": {
     "name": "hf_papers",
     "default_content_type": "paper",
-    "display_limit": 10,
     "targets": [
       {
         "id": "hf-daily",
@@ -37,7 +32,6 @@
   "blogs": {
     "name": "blogs",
     "default_content_type": "article",
-    "display_limit": 10,
     "targets": [
       { "id": "openai-news", "name": "OpenAI", "kind": "feed", "target": "https://openai.com/news/rss.xml", "curated": true },
       { "id": "deepmind-blog", "name": "Google DeepMind", "kind": "feed", "target": "https://deepmind.google/blog/rss.xml", "curated": true },
@@ -45,13 +39,18 @@
       { "id": "nvidia-dev", "name": "NVIDIA Technical Blog", "kind": "feed", "target": "https://developer.nvidia.com/blog/feed", "curated": true },
       { "id": "hf-blog", "name": "Hugging Face Blog", "kind": "feed", "target": "https://huggingface.co/blog/feed.xml", "curated": true },
       { "id": "simon-willison", "name": "Simon Willison", "kind": "feed", "target": "https://simonwillison.net/atom/everything/", "curated": true },
-      { "id": "lilian-weng", "name": "Lilian Weng", "kind": "feed", "target": "https://lilianweng.github.io/index.xml", "curated": true }
+      { "id": "lilian-weng", "name": "Lilian Weng", "kind": "feed", "target": "https://lilianweng.github.io/index.xml", "curated": true },
+      { "id": "eugene-yan", "name": "Eugene Yan", "kind": "feed", "target": "https://eugeneyan.com/rss/", "curated": true },
+      { "id": "hamel-husain", "name": "Hamel Husain", "kind": "feed", "target": "https://hamel.dev/index.xml", "curated": true },
+      { "id": "anthropic-news", "name": "Anthropic News", "kind": "feed", "target": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_news.xml", "curated": true },
+      { "id": "anthropic-engineering", "name": "Anthropic Engineering", "kind": "feed", "target": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_engineering.xml", "curated": true },
+      { "id": "anthropic-research", "name": "Anthropic Research", "kind": "feed", "target": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_anthropic_research.xml", "curated": true },
+      { "id": "claude-blog", "name": "Claude Blog", "kind": "feed", "target": "https://raw.githubusercontent.com/Olshansk/rss-feeds/main/feeds/feed_claude.xml", "curated": true }
     ]
   },
   "github": {
     "name": "github",
     "default_content_type": "repository",
-    "display_limit": 5,
     "targets": [
       { "id": "gh-vllm", "name": "vLLM", "kind": "feed", "target": "vllm-project/vllm", "curated": true },
       { "id": "gh-transformers", "name": "Transformers", "kind": "feed", "target": "huggingface/transformers", "curated": true },

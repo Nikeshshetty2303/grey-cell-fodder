@@ -37,7 +37,7 @@ from ..sources.youtube import (
     fetch_youtube_details,
 )
 from .judge import BATCH_SIZE, TRANSCRIPT_CHARS, JudgeRun, judge_items
-from .lanes import RankingContext, allocate, shortlist
+from .lanes import RankingContext, allocate, explain_run, shortlist, snapshot
 from .ranking import Candidate, merge_candidates
 from .youtube_discovery import collect_candidates
 
@@ -49,6 +49,8 @@ DISCOVERY_FETCH_LIMIT = 5
 # arXiv is asked once, with every topic in one query, so that one answer needs more room.
 DISCOVERY_FETCH_LIMITS = {"arxiv": 15}
 MAX_TARGET_FETCH = 50
+# Read this many recent items per target, however much of it the reader wants shown.
+TARGET_FETCH = 20
 # Articles have no engagement of their own, so their Hacker News threads stand in for it.
 ARTICLE_PROVIDERS = frozenset({"blogs", "substack"})
 
@@ -148,7 +150,7 @@ async def _fetch_saved_targets(
 
     async def fetch(target: SourceTarget) -> list[ContentItem] | None:
         # A wide display may need more candidates, but a narrow one must not shrink the pool.
-        budget = max(10, target.fetch_limit, source.display_limit or MAX_TARGET_FETCH)
+        budget = max(TARGET_FETCH, target.fetch_limit)
         request = target.model_copy(update={"fetch_limit": min(MAX_TARGET_FETCH, budget)})
         return await report.fetch(fetcher(request, client))
 
@@ -266,7 +268,6 @@ async def _judge(
     judge: JudgeRun,
     client: httpx.AsyncClient,
     now: datetime,
-    caps: dict[str, int | None],
 ) -> None:
     """Read the likeliest candidates closely: discussions, transcripts, then the judge.
 
@@ -285,7 +286,7 @@ async def _judge(
         found = await judge_items(pending, judge.persona, judge.gateway, client, transcripts)
         ranking.judgments.update(found)
         judge.new.update(found)
-        picks = allocate(candidates, ranking, now, caps)
+        picks = allocate(candidates, ranking, now)
 
 
 def quota_counter(usage: RunUsage) -> Callable[[httpx.Request], Awaitable[None]]:
@@ -322,7 +323,9 @@ async def refresh_feed(
     judge: JudgeRun | None = None,
     usage: RunUsage | None = None,
     reports: dict[str, SourceReport] | None = None,
+    record: dict[str, object] | None = None,
 ) -> tuple[list[ContentItem], dict[str, tuple[int, int]]]:
+    """`record`, when given, receives the run's funnel and a replayable candidate snapshot."""
     load_dotenv()
     queries = (
         {str(provider): searches for provider, searches in profile.queries.items()}
@@ -351,7 +354,7 @@ async def refresh_feed(
             profile.topics,
             {},
             {},
-            sum(source.display_limit or 10 for source in enabled) or 10,
+            20,
         )
 
     for source in enabled:
@@ -419,11 +422,13 @@ async def refresh_feed(
             gates = replace(
                 ranking, quality=ranking.quality.model_copy(update={"min_video_views": 0})
             )
-        caps: dict[str, int | None] = {source.name: source.display_limit for source in enabled}
         if judge is not None:
-            await _judge(candidates, gates, judge, client, now, caps)
+            await _judge(candidates, gates, judge, client, now)
 
-    selected = allocate(candidates, gates, now, caps)
+    selected = allocate(candidates, gates, now)
+    if record is not None:
+        record["funnel"] = explain_run(candidates, gates, now, selected)
+        record["pool"] = snapshot(candidates, gates, now)
     for candidate in selected:
         reports[candidate.item.provider].shown += 1
 

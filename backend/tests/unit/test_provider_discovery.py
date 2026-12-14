@@ -108,7 +108,7 @@ class YouTubeDiscoveryTest(IsolatedAsyncioTestCase):
 
 
 class SubstackDiscoveryTest(TestCase):
-    def test_public_search_is_opt_in_and_shares_the_provider_limit(self) -> None:
+    def test_public_search_is_opt_in_and_merges_with_saved_publications(self) -> None:
         calls: list[str] = []
         now = datetime.now(UTC)
         saved = ContentItem(
@@ -143,8 +143,7 @@ class SubstackDiscoveryTest(TestCase):
         def publication(slug: str) -> dict[str, str]:
             return {"id": str(uuid4()), "name": slug, "target": f"https://{slug}.substack.com"}
 
-        substack_settings = {
-            "display_limit": 2,
+        substack_settings: dict[str, object] = {
             "custom": [publication("saved")],
         }
         settings = {
@@ -185,7 +184,7 @@ class SubstackDiscoveryTest(TestCase):
                 calls.clear()
                 on = client.post("/api/feed/refresh?discover=true", json=settings)
                 self.assertEqual(on.status_code, 200)
-                self.assertEqual(len(on.json()), 2)
+                self.assertEqual(len(on.json()), 3)
                 self.assertEqual(
                     {item["title"]: item["discovery_topic"] for item in on.json()},
                     {"Saved": None, "Model evaluation": "Model Evaluation"},
@@ -193,9 +192,9 @@ class SubstackDiscoveryTest(TestCase):
                 self.assertEqual(calls, ["https://saved.substack.com/feed"])
                 search.assert_awaited_once()
 
-                empty_sources = {**settings, "substack": {"display_limit": 1}}
+                empty_sources = {**settings, "substack": {}}
                 discovered = client.post("/api/feed/refresh?discover=true", json=empty_sources)
-                self.assertEqual(len(discovered.json()), 1)
+                self.assertEqual(len(discovered.json()), 2)
                 search.side_effect = httpx.ConnectError("offline")
                 fallback = client.post("/api/feed/refresh?discover=true", json=settings)
                 self.assertEqual([item["title"] for item in fallback.json()], ["Saved"])

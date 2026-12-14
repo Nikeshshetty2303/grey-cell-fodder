@@ -21,7 +21,16 @@ def history_key(provider: str, external_id: str, url: str) -> tuple[str, str]:
 
 # A rating's verdict or skip reason, or the save or open that stood in for one.
 ReactionKind = Literal[
-    "up", "down", "off_topic", "clickbait", "seen_it", "too_basic", "too_advanced", "save", "open"
+    "up",
+    "down",
+    "off_topic",
+    "clickbait",
+    "slop",
+    "seen_it",
+    "too_basic",
+    "too_advanced",
+    "save",
+    "open",
 ]
 
 
