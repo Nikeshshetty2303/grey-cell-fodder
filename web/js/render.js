@@ -225,7 +225,8 @@ export function renderRankedFeed(container, items, options) {
 }
 
 export function renderSavedFeed(container, items, options) {
-  container.replaceChildren(...items.map((item, index) => renderItem(item, options, index + 1)));
+  container.replaceChildren(el("div", { class: "bucket-body" },
+    items.map((item, index) => renderItem(item, options, index + 1))));
 }
 
 // Lanes appear in the order the domain profile defines. Unknown lanes follow.

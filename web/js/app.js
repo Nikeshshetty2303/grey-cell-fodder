@@ -7,12 +7,12 @@ import {
   groupByProvider, renderFilters, renderBuckets, renderRankedFeed,
   renderLaneFeed, renderResults, renderLaneTabs, renderBriefing, laneGroups, coverageNotes, renderSavedFeed,
   updateSaveButton, retrievalDetails,
-} from "./render.js?v=tools";
-import { renderRuns } from "./runs.js?v=tools";
-import { DEFAULT_SORT, knownSort, selectItems, renderSourceToggles } from "./toolbar.js?v=tools";
+} from "./render.js?v=classy";
+import { renderRuns } from "./runs.js?v=classy";
+import { DEFAULT_SORT, knownSort, selectItems, renderSourceToggles } from "./toolbar.js?v=classy";
 import { enter, pop, segmented, crossfade } from "./motion.js?v=visuals";
 import { providerName, runTime, plural } from "./format.js?v=sources";
-import { showSources, sourceSettings } from "./sources.js?v=v5";
+import { showSources, sourceSettings } from "./sources.js?v=fill2";
 import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=v5";
 import { showTopics } from "./topics.js?v=quiet";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
@@ -21,6 +21,9 @@ import { showUsage, loadBudgetCards, budgetWarning } from "./usage.js?v=visuals"
 import { setupPersona } from "./persona.js?v=persona";
 
 const $ = (id) => document.getElementById(id);
+// "Today" reads lower-case inside a line; month names and PM must keep their capitals.
+const midSentence = (when) => when.replace(/^(Today|Yesterday)/, (word) => word.toLowerCase());
+
 const ui = {
   main: $("main"), run: $("run"), runLabel: $("run-label"),
   meta: $("stage-meta"), status: $("status"), filters: $("filters"), viewing: $("viewing"),
@@ -126,10 +129,10 @@ function paint() {
   const strong = document.createElement("strong");
   if (laneRun) {
     strong.textContent = plural(run.items.length, "pick");
-    ui.meta.append(strong, `${fresh ? ` · ${fresh} new` : ""} · ${runTime(run.at).toLowerCase()}`);
+    ui.meta.append(strong, `${fresh ? ` · ${fresh} new` : ""} · ${midSentence(runTime(run.at))}`);
   } else {
     strong.textContent = plural(run.items.length, "item");
-    ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${runTime(run.at).toLowerCase()}`);
+    ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${midSentence(runTime(run.at))}`);
   }
 
   // Runs without lanes keep their provider chips. The toolbar belongs to lane runs.
@@ -170,7 +173,7 @@ function paint() {
   if (past) {
     ui.viewing.replaceChildren();
     const msg = document.createElement("span");
-    msg.textContent = `Viewing the run from ${runTime(run.at).toLowerCase()}.`;
+    msg.textContent = `Viewing the run from ${midSentence(runTime(run.at))}.`;
     const back = document.createElement("button");
     back.className = "text-btn"; back.type = "button"; back.textContent = "Back to latest";
     back.addEventListener("click", () => openRun(latestId()));

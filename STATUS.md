@@ -66,6 +66,9 @@
 - [x] Short, calm motion: cards arrive on a new run, lane or filter, skipped items ease closed,
       Useful and Save pop, views and Settings tabs fade, and Run dims and shows a small spinner while running. Off under
       reduced motion; repaints do not replay it (`web/js/motion.js`)
+- [x] Consistency pass: one page width on every view, one control height, company logos in
+      Settings, Saved as cards, a sidebar rail from 761 to 1023px and a tighter phone header.
+      The look is recorded in `PRODUCT.md` and `DESIGN.md`
 - [x] Visual pass: softer surfaces, frosted navigation, sliding segmented lanes and Settings tabs,
       theme crossfade, usage rings. Same palette
 - [x] Run history is now Activity (Runs and Usage). Clear history and Reset memory sit under the

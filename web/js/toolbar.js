@@ -1,6 +1,6 @@
 // Search, source and sort controls for the feed, on the same line as the lane tabs.
 import { providerName, plural, plainText } from "./format.js?v=sources";
-import { el } from "./render.js?v=tools";
+import { el } from "./render.js?v=classy";
 
 export const DEFAULT_SORT = "recommended";
 

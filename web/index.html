@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=oneline">
+  <link rel="stylesheet" href="styles.css?v=fill5">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
     try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark";
@@ -112,7 +112,7 @@
               <option value="rating">Judge rating</option>
               <option value="title">Title A–Z</option>
             </select>
-            <input class="feed-control" id="feed-search" type="search" placeholder="Search this run" aria-label="Search this run" autocomplete="off">
+            <input class="feed-control" id="feed-search" type="search" placeholder="Search" aria-label="Search this run" autocomplete="off">
           </div>
         </div>
         <p class="result-note" id="result-note" hidden>
@@ -135,7 +135,7 @@
         <div class="page-head">
           <h1 id="saved-title" tabindex="-1">Saved</h1>
         </div>
-        <div id="saved-list" class="bucket" hidden></div>
+        <div id="saved-list" class="bucket cards" hidden></div>
         <div id="saved-empty" class="empty-state" hidden>
           <h2>No saved items yet</h2>
           <p>Bookmark an item in the <a href="#feed">feed</a> to find it here later.</p>
@@ -214,6 +214,8 @@
           </section>
           <section id="settings-persona" aria-label="Persona" hidden>
             <p class="sources-note">The judge reads this before rating each new item. Write how you like things in your own words: level, formats, what you dislike, who you trust. Your topics and your ratings are added below it automatically.</p>
+            <div class="persona-columns">
+            <div>
             <h2 class="settings-subhead">What I want</h2>
             <textarea id="persona-text" class="persona-text" rows="12" aria-label="What I want" spellcheck="true"></textarea>
             <div class="persona-actions">
@@ -222,6 +224,8 @@
               <span id="persona-count" class="sources-note"></span>
             </div>
             <p id="persona-status" class="sources-note" role="status"></p>
+            </div>
+            <div>
             <h2 class="settings-subhead">Topics I follow</h2>
             <p class="sources-note">From <a href="#settings/topics" id="persona-topics-link">Settings → Topics</a>. Not editable here.</p>
             <pre id="persona-topics" class="persona-activity"></pre>
@@ -229,6 +233,8 @@
             <p class="sources-note">Rebuilt from your ratings, opens, and saves on every run. Not editable.</p>
             <pre id="persona-activity" class="persona-activity"></pre>
             <p id="persona-updated" class="sources-note"></p>
+            </div>
+            </div>
           </section>
       </section>
 
@@ -298,6 +304,6 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=quiet"></script>
+  <script type="module" src="js/app.js?v=fill2"></script>
 </body>
 </html>

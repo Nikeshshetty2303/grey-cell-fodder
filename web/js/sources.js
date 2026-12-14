@@ -14,19 +14,12 @@ const fields = {
   blogs: ["Feed address", "https://example.com/feed.xml", "https://\\S+"],
   github: ["Repository", "owner/name", "[\\w.-]+/[\\w.-]+"],
 };
-const icons = {
-  youtube: "M5 5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm5 4 5 3-5 3Z",
-  arxiv: "M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8m-8 4h6",
-  substack: "M4 4h16M4 8h16M4 12h16v9l-8-4-8 4Z",
-  hacker_news: "M3 3h18v18H3ZM8 7l4 6 4-6m-4 6v5",
-  hf_papers: "M5 3h14v18H5ZM9 8h6M9 12h6M9 16h4",
-  blogs: "M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16M5 19h.01",
-  github: "M9 19c-4 1.5-4-2-6-2m12 4v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21",
-};
-
 // Sources that bring the same kind of thing sit under one heading. Each keeps its own
 // switch, limit and targets.
-const groups = { arxiv: "Papers", hf_papers: "Papers", substack: "Articles", blogs: "Articles" };
+const groups = {
+  youtube: "Video, news and code", hacker_news: "Video, news and code",
+  github: "Video, news and code", arxiv: "Papers", hf_papers: "Papers", substack: "Articles", blogs: "Articles",
+};
 
 const draftsByDomain = new Map();
 const catalogs = new Map();
@@ -111,14 +104,13 @@ function weightControl(name, value, onChange) {
   return control;
 }
 
-function icon(provider) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", icons[provider]);
-  svg.append(path);
-  return svg;
+// The same company logo the feed cards use, so a source looks the same everywhere.
+function icon(name, provider) {
+  const mark = node("span", "item-source");
+  mark.dataset.source = provider;
+  mark.setAttribute("aria-hidden", "true");
+  mark.append(node("b", "", name.charAt(0).toUpperCase()));
+  return mark;
 }
 
 function renderCard(source, domain, hasDiscovery) {
@@ -142,7 +134,7 @@ function renderCard(source, domain, hasDiscovery) {
   body.id = `source-${provider}`;
   header.setAttribute("aria-controls", body.id);
   header.querySelector("strong").textContent = name;
-  card.querySelector(".source-icon").append(icon(provider));
+  card.querySelector(".source-icon").append(icon(name, provider));
   // Daily Papers is one fixed feed, so there is nothing to add.
   if (provider === "hf_papers") card.querySelector(".source-add").hidden = true;
   form.querySelector("label span").textContent = label;

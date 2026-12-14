@@ -1,6 +1,6 @@
 // Activity → Runs: one card per run, with how it was picked inside the card.
 import { providerName, plural } from "./format.js?v=sources";
-import { el, groupByProvider, laneGroups, retrievalDetails } from "./render.js?v=tools";
+import { el, groupByProvider, laneGroups, retrievalDetails } from "./render.js?v=classy";
 
 // The list is repainted often, so remember which cards the reader opened or closed.
 const opened = new Map();
