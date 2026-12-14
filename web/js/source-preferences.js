@@ -87,7 +87,7 @@ export function setTopics(domain, topics) {
 export async function waitForPreferences(domain) {
   const entry = domains.get(domain);
   await entry.write;
-  if (entry.pending) throw new Error("Save your source settings before running Discover.");
+  if (entry.pending) throw new Error("Save your source settings before running the feed.");
 }
 
 export function savePreferences(domain) {

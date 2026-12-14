@@ -7,15 +7,15 @@
   <meta name="color-scheme" content="dark light">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=tidy">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=oneline">
   <script>
     // Apply the saved theme before first paint to avoid a flash.
-    try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark"; } catch (_) {}
+    try { document.documentElement.dataset.theme = localStorage.getItem("gcf:theme") || "dark";
+          document.documentElement.dataset.sidebar = localStorage.getItem("gcf:sidebar") || "open"; } catch (_) {}
   </script>
 </head>
 <body>
-  <canvas id="ambient-neurons" aria-hidden="true"></canvas>
   <a class="skip-link" href="#main">Skip to content</a>
   <div class="app">
     <aside class="sidebar">
@@ -30,7 +30,7 @@
         Grey Cell Fodder
       </a>
       <nav class="workspace-nav" aria-label="Main navigation">
-        <a href="#feed" data-route="feed" aria-current="page">
+        <a href="#feed" data-route="feed">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h11"/></svg>
           <span>Feed</span>
         </a>
@@ -47,6 +47,9 @@
           <span>Activity</span>
         </a>
       </nav>
+      <button class="sidebar-toggle" id="sidebar-toggle" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </aside>
 
     <main class="main" id="main" data-state="idle" tabindex="-1">
@@ -68,7 +71,8 @@
       </div>
       <p id="feedback-status" class="status sources-note" role="status"></p>
 
-      <section id="view-feed" data-view="feed" aria-labelledby="feed-title">
+      <!-- Keep every view hidden until navigation selects the one in the URL. -->
+      <section id="view-feed" data-view="feed" aria-labelledby="feed-title" hidden>
         <div class="page-head">
           <div>
             <h1 id="feed-title" tabindex="-1">Today’s feed</h1>
@@ -80,7 +84,10 @@
               Discover
             </label>
             <button class="run" id="run" type="button" disabled>
-              <span class="run-ring" aria-hidden="true"></span>
+              <svg class="spinner" viewBox="0 0 16 16" aria-hidden="true">
+                <circle class="spinner-track" cx="8" cy="8" r="6.5"/>
+                <circle class="spinner-arc" cx="8" cy="8" r="6.5" pathLength="100"/>
+              </svg>
               <span id="run-label">Run</span>
             </button>
           </div>
@@ -95,12 +102,27 @@
           <span id="budget-text"></span>
           <button class="text-btn" id="budget-link" type="button">See usage</button>
         </p>
-        <nav class="lane-tabs" id="lane-tabs" aria-label="Lanes" hidden></nav>
+        <div class="feed-bar" id="feed-bar" hidden>
+          <nav class="lane-tabs" id="lane-tabs" aria-label="Lanes"></nav>
+          <div class="feed-tools">
+            <div class="source-toggles" id="feed-sources" role="group" aria-label="Filter by source"></div>
+            <select class="feed-control" id="feed-sort" aria-label="Sort by">
+              <option value="recommended">Recommended</option>
+              <option value="newest">Newest</option>
+              <option value="rating">Judge rating</option>
+              <option value="title">Title A–Z</option>
+            </select>
+            <input class="feed-control" id="feed-search" type="search" placeholder="Search this run" aria-label="Search this run" autocomplete="off">
+          </div>
+        </div>
+        <p class="result-note" id="result-note" hidden>
+          <span id="result-text" role="status"></span>
+          <button class="text-btn" id="result-clear" type="button">Clear</button>
+        </p>
         <nav class="filters" id="filters" aria-label="Filter by source" hidden></nav>
         <div id="buckets" class="buckets" aria-label="Feed results"></div>
         <details class="feed-details" id="feed-details" hidden>
-          <summary>Sources &amp; details</summary>
-          <nav class="filters" id="detail-filters" aria-label="Filter by source"></nav>
+          <summary>Coverage details</summary>
           <div id="coverage-notes"></div>
         </details>
         <div id="feed-empty" class="empty-state" hidden>
@@ -128,12 +150,19 @@
           </div>
         </div>
         <nav class="section-tabs" aria-label="Settings sections">
-            <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources &amp; limits</button>
+            <button type="button" class="chip" aria-controls="settings-sources" aria-pressed="true">Sources</button>
             <button type="button" class="chip" aria-controls="settings-topics" aria-pressed="false">Topics</button>
             <button type="button" class="chip" aria-controls="settings-persona" aria-pressed="false">Persona</button>
           </nav>
-          <section id="settings-sources" aria-label="Sources and limits">
-            <p class="sources-note">Each provider’s switch and item limit apply to saved targets and discoveries together.</p>
+          <section id="settings-sources" aria-label="Sources">
+            <label class="feed-size">Feed size
+              <select id="feed-size">
+                <option value="20">About 20 items</option>
+                <option value="40">About 40 items</option>
+                <option value="60">About 60 items</option>
+              </select>
+            </label>
+            <p class="sources-note">Items the judge rates well are shown, up to this size. Each source's Show setting moves its items up or down.</p>
             <p id="sources-status" role="status"></p>
             <div class="source-cards" id="source-cards"></div>
           </section>
@@ -194,7 +223,7 @@
             </div>
             <p id="persona-status" class="sources-note" role="status"></p>
             <h2 class="settings-subhead">Topics I follow</h2>
-            <p class="sources-note">From <a href="#settings" id="persona-topics-link">Settings → Topics</a>. Not editable here.</p>
+            <p class="sources-note">From <a href="#settings/topics" id="persona-topics-link">Settings → Topics</a>. Not editable here.</p>
             <pre id="persona-topics" class="persona-activity"></pre>
             <h2 class="settings-subhead">What my activity shows</h2>
             <p class="sources-note">Rebuilt from your ratings, opens, and saves on every run. Not editable.</p>
@@ -269,7 +298,6 @@
     </section>
   </template>
 
-  <script type="module" src="js/app.js?v=tidy"></script>
-  <script type="module" src="js/ambient-neurons.js"></script>
+  <script type="module" src="js/app.js?v=quiet"></script>
 </body>
 </html>

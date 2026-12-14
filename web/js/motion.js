@@ -44,6 +44,25 @@ export function pop(button) {
   playOnce(button, "pop", "pop");
 }
 
+// Show uses glide(), which cancels this animation along with its pending dismissal.
+export function fadeSkipped(item) {
+  const fade = item.animate([{ opacity: 1 }, { opacity: 0 }], {
+    delay: 5000, duration: reduced.matches ? 0 : 250, easing: "ease-out", fill: "forwards",
+  });
+  const pause = () => fade.pause();
+  const resume = () => {
+    // Show moves focus before the cancelled animation's cleanup event arrives.
+    if (fade.playState === "paused" && item.classList.contains("rated-down")) fade.play();
+  };
+  item.addEventListener("focusin", pause);
+  item.addEventListener("focusout", resume);
+  fade.onfinish = fade.oncancel = () => {
+    item.removeEventListener("focusin", pause);
+    item.removeEventListener("focusout", resume);
+    if (fade.playState === "finished" && item.classList.contains("rated-down")) item.hidden = true;
+  };
+}
+
 // Apply a change that alters an element's height, and ease between the two heights.
 export function glide(node, change) {
   const from = node.offsetHeight;

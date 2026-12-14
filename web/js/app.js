@@ -4,14 +4,16 @@ import {
   DEFAULT_DOMAIN, loadDomain, saveDomain,
 } from "./store.js?v=reset";
 import {
-  groupByProvider, renderFilters, renderBuckets, renderHistory, renderRankedFeed,
-  renderLaneFeed, renderLaneTabs, laneGroups, coverageNotes, renderSavedFeed,
+  groupByProvider, renderFilters, renderBuckets, renderRankedFeed,
+  renderLaneFeed, renderResults, renderLaneTabs, renderBriefing, laneGroups, coverageNotes, renderSavedFeed,
   updateSaveButton, retrievalDetails,
-} from "./render.js?v=tidy";
+} from "./render.js?v=tools";
+import { renderRuns } from "./runs.js?v=tools";
+import { DEFAULT_SORT, knownSort, selectItems, renderSourceToggles } from "./toolbar.js?v=tools";
 import { enter, pop, segmented, crossfade } from "./motion.js?v=visuals";
 import { providerName, runTime, plural } from "./format.js?v=sources";
-import { showSources, sourceSettings } from "./sources.js?v=grouped";
-import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=quiet";
+import { showSources, sourceSettings } from "./sources.js?v=v5";
+import { selectSourcePreferences, setDiscovery, waitForPreferences } from "./source-preferences.js?v=v5";
 import { showTopics } from "./topics.js?v=quiet";
 import { loadSavedItems, savedItems, sendFeedback } from "./saved.js?v=saved-items";
 import { loadRatings, ratingFor, sendRating, forgetRatings } from "./ratings.js?v=reset";
@@ -33,7 +35,9 @@ const ui = {
   discovery: $("discover"), domain: $("domain-select"),
   settings: $("view-settings"),
   settingsDomain: $("settings-domain"), settingsDiscovery: $("settings-discover"),
-  laneTabs: $("lane-tabs"), details: $("feed-details"), detailFilters: $("detail-filters"),
+  laneTabs: $("lane-tabs"), details: $("feed-details"),
+  feedBar: $("feed-bar"), search: $("feed-search"), sort: $("feed-sort"),
+  sources: $("feed-sources"), resultNote: $("result-note"), resultText: $("result-text"),
   coverageNotes: $("coverage-notes"), hint: $("rating-hint"), hintDismiss: $("hint-dismiss"),
 };
 
@@ -43,13 +47,15 @@ const state = {
   viewId: null,          // run currently on screen (null = nothing yet)
   filter: "all",
   lane: "all",           // lane tab on screen for runs ranked into lanes
+  query: "",
+  sort: DEFAULT_SORT,
   collapsed: new Set(),
   read: loadRead(),
   running: false,
   historyBusy: false,
+  historyFailed: false,
   preferencesReady: false,
   emptyRun: null,
-  timer: null,
 };
 
 let domains = {};
@@ -58,6 +64,7 @@ const views = [...ui.main.querySelectorAll("[data-view]")];
 const navLinks = [...document.querySelectorAll("[data-route]")];
 const tabRows = [...ui.main.querySelectorAll(".section-tabs")];
 const historyView = $("view-history");
+const feedLink = navLinks.find((link) => link.dataset.route === "feed");
 let activeView = views[0];
 const pendingSaves = new Set();
 const currentRun = () => state.runs.find((r) => r.id === state.viewId) ?? null;
@@ -89,7 +96,9 @@ function paintEmptyState() {
 
 function paint() {
   const run = currentRun();
-  renderHistory(ui.historyList, ui.historyEmpty, state.runs, state.viewId, openRun);
+  renderRuns(ui.historyList, ui.historyEmpty, state.runs, {
+    currentId: state.viewId, lanes: domains[state.domain]?.lanes ?? [], onPick: openRun,
+  });
   const attemptDetails = retrievalDetails(state.emptyRun);
   ui.historyAttempt.hidden = !attemptDetails.length;
   ui.historyAttemptDetails.replaceChildren(...attemptDetails);
@@ -100,7 +109,8 @@ function paint() {
 
   if (!run) {
     ui.filters.hidden = true; ui.viewing.hidden = true; ui.meta.hidden = true;
-    ui.laneTabs.hidden = true; ui.details.hidden = true; ui.hint.hidden = true;
+    ui.feedBar.hidden = true; ui.resultNote.hidden = true;
+    ui.details.hidden = true; ui.hint.hidden = true;
     ui.buckets.replaceChildren();
     return;
   }
@@ -122,12 +132,15 @@ function paint() {
     ui.meta.append(strong, ` from ${plural(groups.length, "source")}, ${runTime(run.at).toLowerCase()}`);
   }
 
-  const providerChips = laneRun ? ui.detailFilters : ui.filters;
-  renderFilters(providerChips, groups, run.items.length, state.filter, (key) => {
-    state.filter = key;
-    paint();
-    providerChips.querySelector('[aria-pressed="true"]').focus();
-  });
+  // Runs without lanes keep their provider chips. The toolbar belongs to lane runs.
+  if (!laneRun) {
+    renderFilters(ui.filters, groups, run.items.length, state.filter, (key) => {
+      state.filter = key;
+      paint();
+      rememberFeed();
+      ui.filters.querySelector('[aria-pressed="true"]').focus();
+    });
+  }
   const feedOptions = {
     ...itemOptions("feed", run.id),
     coverage: run.coverage ?? {},
@@ -138,26 +151,18 @@ function paint() {
       document.getElementById(`bucket-${p}`).previousElementSibling.focus();
     },
   };
-  ui.laneTabs.hidden = !laneRun;
-  ui.details.hidden = !laneRun;
+  ui.feedBar.hidden = !laneRun;
+  ui.resultNote.hidden = true;
+  ui.details.hidden = true;
   ui.hint.hidden = !laneRun || hintDismissed();
   if (laneRun) {
     ui.filters.hidden = true;
-    const shown = state.filter === "all" ? run.items : run.items.filter((item) => item.provider === state.filter);
-    const lanes = laneGroups(shown, domains[state.domain]?.lanes ?? []);
-    if (state.lane !== "all" && !lanes.some((lane) => lane.id === state.lane)) state.lane = "all";
-    renderLaneTabs(ui.laneTabs, lanes, shown.length, state.lane, (key) => {
-      state.lane = key;
-      paint();
-      ui.laneTabs.querySelector('[aria-pressed="true"]').focus();
-    });
-    renderLaneFeed(ui.buckets, lanes, state.lane, feedOptions);
-    ui.coverageNotes.replaceChildren(...coverageNotes(run.coverage ?? {}), ...sourceNotes(run));
+    paintLanes(run, groups, feedOptions);
   } else if ((run.discover ?? run.discoverAI) && state.filter === "all") {
     renderRankedFeed(ui.buckets, run.items, feedOptions);
   } else renderBuckets(ui.buckets, groups, feedOptions);
   syncSaveButtons();
-  enter(ui.buckets.querySelectorAll(".lane-head, .lane-note, .bucket-head, .item"),
+  enter(ui.buckets.querySelectorAll(".lane-head, .lane-note, .bucket-head, .item, .brief-list > *"),
     `${state.domain}|${run.id}|${state.lane}|${state.filter}`);
 
   const past = run.id !== latestId();
@@ -171,6 +176,57 @@ function paint() {
     back.addEventListener("click", () => openRun(latestId()));
     ui.viewing.append(msg, back);
   }
+}
+
+function paintLanes(run, groups, options) {
+  const narrowed = Boolean(state.query.trim()) || state.filter !== "all" || state.sort !== DEFAULT_SORT;
+  const picked = selectItems(run.items, { query: state.query, source: state.filter, sort: state.sort });
+  // Tabs come from the whole run, so a search never drops the lane you are reading.
+  const lanes = laneGroups(run.items, domains[state.domain]?.lanes ?? []);
+  if (state.lane !== "all" && !lanes.some((lane) => lane.id === state.lane)) state.lane = "all";
+  const tabs = lanes.map((lane) => (
+    { ...lane, items: picked.filter((item) => (item.lane ?? "other") === lane.id) }));
+  renderLaneTabs(ui.laneTabs, tabs, picked.length, state.lane, (key) => {
+    state.lane = key;
+    paint();
+    rememberFeed();
+    ui.laneTabs.querySelector('[aria-pressed="true"]').focus();
+  });
+  renderSourceToggles(ui.sources, groups, state.filter, (key) => {
+    const clicked = document.activeElement?.dataset.provider;
+    state.filter = key;
+    paint();
+    rememberFeed();
+    ui.sources.querySelector(`[data-provider="${clicked}"]`)?.focus();
+  });
+  if (ui.search.value !== state.query) ui.search.value = state.query;
+  ui.sort.value = state.sort;
+
+  const onLane = state.lane === "all" ? picked : tabs.find((lane) => lane.id === state.lane).items;
+  // The tabs already count the matches, so only an empty view needs a line of its own.
+  ui.resultNote.hidden = !narrowed || onLane.length > 0;
+  ui.resultText.textContent = ui.resultNote.hidden ? "" : "Nothing matches in this view.";
+  if (!narrowed && state.lane === "all") renderBriefing(ui.buckets, lanes, options);
+  else if (!onLane.length) ui.buckets.replaceChildren();
+  else if (state.lane === "all") renderResults(ui.buckets, onLane, options);
+  else renderLaneFeed(ui.buckets, tabs, state.lane, options);
+
+  const notes = [...coverageNotes(run.coverage ?? {}), ...sourceNotes(run)];
+  ui.coverageNotes.replaceChildren(...notes);
+  ui.details.hidden = !notes.length;
+}
+
+// Keeps the toolbar's choices in step with each other and with the address.
+function narrow(change) {
+  Object.assign(state, change);
+  paint();
+  rememberFeed(true);
+}
+
+function resetNarrowing() {
+  state.filter = "all";
+  state.query = "";
+  state.sort = DEFAULT_SORT;
 }
 
 function paintSaved() {
@@ -295,17 +351,50 @@ function showStatus(text, kind = "info") {
 }
 
 /* ---------- actions ---------- */
+function rememberFeed(replace = false) {
+  const params = new URLSearchParams();
+  if (state.viewId && state.viewId !== latestId()) params.set("run", state.viewId);
+  if (state.lane !== "all") params.set("lane", state.lane);
+  if (state.filter !== "all") params.set("source", state.filter);
+  if (state.query) params.set("q", state.query);
+  if (state.sort !== DEFAULT_SORT) params.set("sort", state.sort);
+  const hash = params.size ? `#feed?${params}` : "#feed";
+  feedLink.hash = hash;
+  if (activeView.dataset.view !== "feed" || hash === (location.hash || "#feed")) return;
+  if (replace) history.replaceState(null, "", hash);
+  else history.pushState(null, "", hash);
+}
+
+function restoreFeed() {
+  const params = new URLSearchParams(location.hash.split("?")[1]);
+  const id = params.get("run");
+  const run = state.runs.find((entry) => entry.id === id) ?? state.runs[0];
+  if (run && state.viewId !== run.id && !state.running) {
+    const warning = sourceWarning(run);
+    showStatus(warning ? `Partial results.${warning}` : "");
+  }
+  state.viewId = run?.id ?? null;
+  state.lane = run?.items.some((item) => item.lane) ? params.get("lane") || "all" : "all";
+  state.filter = params.get("source") || "all";
+  state.query = params.get("q") ?? "";
+  state.sort = knownSort(params.get("sort"));
+  paint();
+  // A missing run may still exist on the server. Keep its address for a retry.
+  if (!state.historyFailed) rememberFeed(true);
+}
+
 function openRun(id) {
   if (!id) return;
   state.viewId = id;
-  state.filter = "all";
+  resetNarrowing();
   state.lane = "all";
   setMainState("done");
   const warning = sourceWarning(currentRun());
   showStatus(warning ? `Partial results.${warning}` : "");
   paint();
+  rememberFeed();
   if (activeView.dataset.view === "feed") $("feed-title").focus();
-  else location.hash = "feed";
+  else location.hash = feedLink.hash;
 }
 
 async function run() {
@@ -319,18 +408,13 @@ async function run() {
   const hadRun = state.viewId !== null;
   const previous = hadRun ? " Still showing the previous run." : "";
   setMainState("running");
-  showStatus("Fetching from your sources…");
-
-  const t0 = performance.now();
-  state.timer = setInterval(() => {
-    const s = Math.floor((performance.now() - t0) / 1000);
-    if (s >= 3) showStatus(`Fetching from your sources… ${s}s. Some sources are rate-limited, so this can take a moment.`);
-  }, 1000);
+  showStatus("");
 
   try {
     const domain = state.domain;
     const discover = ui.discovery.checked;
-    if (discover) await waitForPreferences(domain);
+    // The server reads the saved feed size and topics, so let a pending save land first.
+    await waitForPreferences(domain);
     const result = await runRefresh(domain, sourceSettings(domain), discover);
     const warning = sourceWarning(result);
     if (!result?.items.length) {
@@ -351,18 +435,17 @@ async function run() {
       state.runs = [saved, ...state.runs];
     }
     state.viewId = saved.id;
-    state.filter = "all";
+    resetNarrowing();
     state.lane = "all";
-    const fresh = saved.items.filter((i) => i.isNew).length;
-    const summary = warning ? "Partial results." : "Run complete.";
-    showStatus(summary + (fresh ? ` ${plural(fresh, "new item")} since the previous run.` : "") + warning);
+    // The header already counts picks and new items, so only problems need saying.
+    showStatus(warning ? `Partial results.${warning}` : "");
     setMainState("done");
     paint();
+    rememberFeed(true);
   } catch (err) {
     showStatus(`Run failed. ${err.message}${sourceWarning(err)}${previous}`, "error");
     setMainState(hadRun ? "done" : "idle");
   } finally {
-    clearInterval(state.timer);
     state.running = false;
     updateRunControl();
     updateClearControl();
@@ -394,11 +477,12 @@ async function changeDomain(domain) {
   state.emptyRun = null;
   state.runs = loadRuns(domain, demoMode);
   state.viewId = latestId();
-  state.filter = "all";
+  resetNarrowing();
   state.lane = "all";
   state.collapsed.clear();
   ui.domain.value = domain;
   state.historyBusy = !demoMode;
+  state.historyFailed = false;
   state.preferencesReady = false;
   ui.discovery.disabled = ui.settingsDiscovery.disabled = true;
   updateRunControl();
@@ -420,7 +504,8 @@ async function changeDomain(domain) {
   });
   showStatus("");
   setMainState(state.viewId ? "done" : "idle");
-  paint();
+  if (demoMode && activeView.dataset.view === "feed") restoreFeed();
+  else paint();
   if (activeView === ui.settings) paintSettings();
   if (demoMode) return;
 
@@ -432,13 +517,18 @@ async function changeDomain(domain) {
     if (state.viewId === localLatest) state.viewId = latestId();
     ui.historyStatus.textContent = "";
   } catch {
-    if (request === historyRequest) ui.historyStatus.textContent = "Could not load saved runs. Reload the page to retry.";
+    if (request !== historyRequest) return;
+    state.historyFailed = true;
+    ui.historyStatus.textContent = "Could not load saved runs. Reload the page to retry.";
+    if (activeView.dataset.view === "feed") showStatus(ui.historyStatus.textContent, "error");
   } finally {
     if (request === historyRequest) {
       state.historyBusy = false;
       updateRunControl();
       setMainState(state.viewId ? "done" : "idle");
-      paint();
+      // Validate the URL only once the saved runs and their lanes are available.
+      if (activeView.dataset.view === "feed") restoreFeed();
+      else paint();
     }
   }
 }
@@ -446,8 +536,8 @@ async function changeDomain(domain) {
 function paintTopicsNote() {
   // Public Substack search only exists when the server has a Tavily key and the flag on.
   $("substack-discovery-note").textContent = domains[state.domain]?.discovery.queries.substack
-    ? "Discover also searches recent public Substack posts. Manage publications you follow in Sources & limits."
-    : "Public Substack search is off. Substack uses only the publications you follow in Sources & limits.";
+    ? "Discover also searches recent public Substack posts. Manage publications you follow in Sources."
+    : "Public Substack search is off. Substack uses only the publications you follow in Sources.";
 }
 
 function paintSettings() {
@@ -471,28 +561,41 @@ function paintActivity() {
   if (activeSection(historyView) === "activity-usage") showUsage($("usage-cards"), $("usage-status"));
 }
 
-function showSection(button) {
-  for (const tab of button.parentElement.querySelectorAll("[aria-controls]")) {
+function sectionName(button) {
+  return button.getAttribute("aria-controls").split("-")[1];
+}
+
+function showSection(view, section) {
+  const tabs = [...view.querySelectorAll(".section-tabs [aria-controls]")];
+  const button = tabs.find((tab) => sectionName(tab) === section) ?? tabs[0];
+  for (const tab of tabs) {
     tab.setAttribute("aria-pressed", String(tab === button));
     $(tab.getAttribute("aria-controls")).hidden = tab !== button;
   }
-  if (ui.settings.contains(button)) paintSettings();
-  else paintActivity();
+  if (view === historyView) paintActivity();
+  else if (historyRequest) paintSettings();
 }
 
 function navigate(focusHeading = false) {
-  const route = location.hash === "#sources" ? "settings" : location.hash.slice(1);
-  if (route === "main") return;
+  const path = location.hash === "#sources" ? "settings" : location.hash.slice(1).split("?")[0];
+  const [route, section] = path.split("/");
+  if (route === "main" && !activeView.hidden) return;
+  const previous = activeView;
   activeView = views.find((view) => view.dataset.view === route) ?? views[0];
   for (const view of views) view.hidden = view !== activeView;
   for (const link of navLinks) {
-    if (link.dataset.route === activeView.dataset.view) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+    if (link.dataset.route === activeView.dataset.view) {
+      link.setAttribute("aria-current", "page");
+      if (route === link.dataset.route) link.hash = location.hash;
+    } else link.removeAttribute("aria-current");
   }
-  if (activeView === ui.settings) paintSettings();
-  if (activeView === historyView) paintActivity();
+  if (activeView === ui.settings || activeView === historyView) showSection(activeView, section);
+  if (activeView.dataset.view === "feed") {
+    if (historyRequest && !state.historyBusy) restoreFeed();
+    if (previous !== activeView) paintBudgetNote();
+  }
   if (activeView === ui.savedView && !savedItems(state.domain)) loadLibrary(state.domain);
-  if (focusHeading) {
+  if (focusHeading && previous !== activeView) {
     window.scrollTo(0, 0);
     activeView.querySelector("h1").focus({ preventScroll: true });
   }
@@ -506,6 +609,8 @@ for (const toggle of [ui.discovery, ui.settingsDiscovery]) {
   });
 }
 ui.domain.addEventListener("change", () => {
+  feedLink.hash = "feed";
+  if (activeView.dataset.view === "feed") history.replaceState(null, "", "#feed");
   changeDomain(ui.domain.value);
   saveDomain(state.domain);
 });
@@ -515,17 +620,24 @@ document.querySelector(".skip-link").addEventListener("click", (event) => {
   ui.main.focus();
 });
 for (const row of tabRows) {
+  const route = row.closest("[data-view]").dataset.view;
   for (const button of row.querySelectorAll("[aria-controls]")) {
-    button.addEventListener("click", () => showSection(button));
+    button.addEventListener("click", () => {
+      location.hash = button === row.firstElementChild ? route : `${route}/${sectionName(button)}`;
+    });
   }
 }
 const showPersona = setupPersona(() => state.domain);
 ui.run.addEventListener("click", run);
-$("usage-refresh").addEventListener("click", () => showUsage($("usage-cards"), $("usage-status"), true));
-$("budget-link").addEventListener("click", () => {
-  location.hash = "history";
-  showSection(historyView.querySelector('[aria-controls="activity-usage"]'));
+ui.search.addEventListener("input", () => narrow({ query: ui.search.value }));
+ui.sort.addEventListener("change", () => narrow({ sort: ui.sort.value }));
+$("result-clear").addEventListener("click", () => {
+  resetNarrowing();
+  narrow({});
+  ui.search.focus();
 });
+$("usage-refresh").addEventListener("click", () => showUsage($("usage-cards"), $("usage-status"), true));
+$("budget-link").addEventListener("click", () => { location.hash = "history/usage"; });
 ui.hintDismiss.addEventListener("click", () => {
   try { localStorage.setItem(HINT_KEY, "1"); } catch { /* the hint just returns next visit */ }
   ui.hint.hidden = true;
@@ -570,6 +682,7 @@ ui.historyClear.addEventListener("click", async () => {
     if (!demoMode) await deleteRunHistory(state.domain);
     clearRuns(state.domain, demoMode);
     state.runs = [];
+    feedLink.hash = "feed";
     state.emptyRun = null;
     state.viewId = null;
     ui.historyStatus.textContent = "";
@@ -613,6 +726,23 @@ async function initializeDomain() {
 
 segmented(ui.laneTabs);
 tabRows.forEach(segmented);
+// The collapsed sidebar keeps its icons, so every page stays one click away.
+function paintSidebar() {
+  const open = document.documentElement.dataset.sidebar !== "closed";
+  const label = open ? "Close sidebar" : "Open sidebar";
+  $("sidebar-toggle").title = label;
+  $("sidebar-toggle").setAttribute("aria-label", label);
+  $("sidebar-toggle").setAttribute("aria-expanded", String(open));
+  for (const link of navLinks) link.title = open ? "" : link.textContent.trim();
+}
+$("sidebar-toggle").addEventListener("click", () => {
+  const next = document.documentElement.dataset.sidebar === "closed" ? "open" : "closed";
+  document.documentElement.dataset.sidebar = next;
+  try { localStorage.setItem("gcf:sidebar", next); } catch { /* lasts until reload */ }
+  paintSidebar();
+});
+paintSidebar();
+
 navigate();
 initializeDomain();
-paintBudgetNote();
+if (activeView.dataset.view === "feed") paintBudgetNote();

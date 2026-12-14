@@ -1,9 +1,10 @@
 import { providerName } from "./format.js?v=sources";
-import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=quiet";
+import { loadPreferences, preferencesFor, savePreferences } from "./source-preferences.js?v=v5";
 
 const sourceCards = document.querySelector("#source-cards");
 const sourceStatus = document.querySelector("#sources-status");
 const template = document.querySelector("#source-card");
+const feedSize = document.querySelector("#feed-size");
 const fields = {
   youtube: ["Channel handle", "@AndrejKarpathy", "@[^\\s/@?#]+"],
   arxiv: ["arXiv query", "cat:cs.CL OR cat:cs.LG"],
@@ -36,10 +37,10 @@ export function sourceSettings(domain) {
   const drafts = draftsByDomain.get(domain) ?? {};
   return Object.fromEntries(
     [...new Set([...Object.keys(preferences), ...Object.keys(drafts)])].map((provider) => {
-      const { enabled, display_limit, defaults, custom = [] } = preferences[provider] ?? {};
+      const { enabled, weight, defaults, custom = [] } = preferences[provider] ?? {};
       const serialize = ({ id, name, target, enabled }) => ({ id, name, target, enabled });
       return [provider, {
-        enabled, display_limit, defaults,
+        enabled, weight, defaults,
         custom: [...custom, ...(drafts[provider] ?? [])].map(serialize),
       }];
     }),
@@ -97,26 +98,16 @@ function action(label, description, onClick) {
   return button;
 }
 
-function limitControl(label, name, value, onChange, status) {
+// How much of a source to show. It moves the source's items up or down; it never cuts them.
+function weightControl(name, value, onChange) {
   const control = node("label", "source-limit");
-  const input = node("input", "");
-  input.type = "number";
-  input.min = "1";
-  input.max = String(Number.MAX_SAFE_INTEGER);
-  input.required = true;
-  input.value = String(value);
-  input.setAttribute("aria-label", `${label} for ${name}`);
-  input.addEventListener("change", () => {
-    if (!input.checkValidity()) {
-      input.value = String(value);
-      status.textContent = `${label} must be a positive whole number.`;
-      return;
-    }
-    value = input.valueAsNumber;
-    status.textContent = "";
-    onChange(value);
-  });
-  control.append(label, input);
+  const select = node("select", "");
+  select.setAttribute("aria-label", `How much to show from ${name}`);
+  for (const [option, label] of [["more", "More"], ["normal", "Normal"], ["less", "Less"]]) {
+    select.append(new Option(label, option, false, option === value));
+  }
+  select.addEventListener("change", () => onChange(select.value));
+  control.append("Show", select);
   return control;
 }
 
@@ -186,16 +177,13 @@ function renderCard(source, domain, hasDiscovery) {
   }
   toggle.setAttribute("aria-label", `Activate ${name}`);
   toggle.checked = settings.enabled ?? source.enabled;
-  const limitNote = node("p", "sources-note source-coverage-note");
-  limitNote.setAttribute("role", "status");
   if (isSubstack) {
     card.querySelector(".source-add summary").textContent = "Add publication";
   }
-  body.prepend(limitControl("Items per run", name, settings.display_limit ?? source.display_limit ?? 10, (value) => {
-    settings.display_limit = value;
+  body.prepend(weightControl(name, settings.weight ?? source.weight ?? "normal", (value) => {
+    settings.weight = value;
     persist(domain, status);
-    updateCount();
-  }, status), limitNote);
+  }));
 
   function updateCount() {
     const active = list.querySelectorAll("input:checked").length;
@@ -207,9 +195,6 @@ function renderCard(source, domain, hasDiscovery) {
       ? (!total && hasDiscovery ? "Discovery only" : targetSummary)
       : "Off";
     card.classList.toggle("source-inactive", !toggle.checked);
-    const limit = settings.display_limit ?? source.display_limit ?? 10;
-    limitNote.hidden = !toggle.checked || active <= limit;
-    limitNote.textContent = `${active} active targets share ${limit} result slots. Some targets may be left out.`;
   }
 
   function addRow(target, kind) {
@@ -382,6 +367,13 @@ function grouped(entries) {
   return [...blocks.values()];
 }
 
+feedSize.addEventListener("change", async () => {
+  const domain = displayedDomain;
+  const setup = await loadPreferences(domain);
+  setup.feed_size = Number(feedSize.value);
+  savePreferences(domain);
+});
+
 export async function showSources(domain, queries = {}, defaultTopics = []) {
   displayedDomain = domain;
   if (!draftsByDomain.has(domain)) draftsByDomain.set(domain, {});
@@ -396,6 +388,7 @@ export async function showSources(domain, queries = {}, defaultTopics = []) {
       catalogs.set(domain, sources);
     }
     if (displayedDomain !== domain) return;
+    feedSize.value = String(setup.feed_size ?? 40);
     const active = (setup.topics ?? defaultTopics).filter((topic) => topic.enabled);
     sourceCards.replaceChildren(...grouped(catalogs.get(domain).map((source) => [source.name, renderCard(
       source, domain, source.name === "youtube"

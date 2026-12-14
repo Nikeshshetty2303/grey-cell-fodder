@@ -19,6 +19,7 @@ function resetLabel(iso) {
 }
 
 function card(entry) {
+  const isRouter = entry.service === "openrouter";
   const article = node("article", "usage-card");
   article.dataset.status = entry.status;
   const head = node("header", "usage-card-head");
@@ -37,12 +38,16 @@ function card(entry) {
     bar.setAttribute("aria-valuemax", String(entry.limit));
     bar.setAttribute("aria-valuenow", String(entry.used));
     const prefix = entry.estimated ? "About " : "";
+    const unit = isRouter ? "free requests today" : entry.unit;
+    const remaining = Math.max(0, entry.limit - entry.used);
+    const left = `${remaining.toLocaleString()} left`;
     article.append(
       bar,
       node("p", "usage-numbers",
-        `${prefix}${entry.used.toLocaleString()} of ${entry.limit.toLocaleString()} ${entry.unit}` +
-        ` · ${(entry.limit - entry.used).toLocaleString()} left`),
+        `${prefix}${entry.used.toLocaleString()} of ${entry.limit.toLocaleString()} ${unit} · ${left}`),
     );
+  } else if (isRouter && entry.status !== "unavailable") {
+    article.append(node("p", "sources-note", "OpenRouter did not report a daily request limit."));
   }
   const reset = resetLabel(entry.resets_at);
   if (reset) article.append(node("p", "sources-note", reset));
@@ -55,17 +60,13 @@ const clock = (iso) =>
 
 // A sentence for the feed header when a budget needs attention, or null when all is well.
 export function budgetWarning(cards) {
-  const judge = cards.find((entry) => entry.service === "judge");
+  // The judge spends OpenRouter's free requests, so their count is the one that matters.
   const router = cards.find((entry) => entry.service === "openrouter");
-  const parts = [];
-  if (judge?.status === "warn") {
-    parts.push(judge.used >= judge.limit
-      ? `Today's judge budget is used up (${judge.used} of ${judge.limit}), so new items stay unjudged until it resets at ${clock(judge.resets_at)}.`
-      : `The judge has used ${judge.used} of ${judge.limit} requests today. New items may go unjudged until it resets at ${clock(judge.resets_at)}.`);
-  } else if (router?.status === "warn") {
-    parts.push(`The free OpenRouter quota is nearly used (${router.used} of ${router.limit} today, shared with anything else using this key).`);
-  }
-  return parts.length ? parts.join(" ") : null;
+  if (router?.status !== "warn") return null;
+  const reset = clock(router.resets_at);
+  return router.used >= router.limit
+    ? `Today's free OpenRouter requests are used up (${router.used} of ${router.limit}), so new items stay unjudged until they reset at ${reset}.`
+    : `${router.used} of ${router.limit} free OpenRouter requests are used today. New items may go unjudged until they reset at ${reset}.`;
 }
 
 export async function loadBudgetCards(refresh = false) {

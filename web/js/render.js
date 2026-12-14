@@ -1,12 +1,12 @@
 import {
-  providerName, timeAgo, runTime, cleanSnippet, compactCount, durationLabel, safeUrl, plural,
+  providerName, timeAgo, cleanSnippet, compactCount, durationLabel, safeUrl, plural,
 } from "./format.js?v=sources";
 import { itemKey } from "./store.js?v=provider-limits";
-import { glide, pop } from "./motion.js?v=visuals";
+import { fadeSkipped, glide, pop } from "./motion.js?v=visuals";
 
 // All DOM is built with textContent / setAttribute, never innerHTML, since
 // titles and snippets come from third-party feeds.
-function el(tag, props = {}, ...children) {
+export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
@@ -58,23 +58,20 @@ const SAVE_ICON = "M6.5 4.5h11v15l-5.5-3.75L6.5 19.5z";
 
 export function updateSaveButton(button, saved) {
   button.setAttribute("aria-pressed", String(saved));
-  button.title = saved ? "Remove bookmark" : "Bookmark for later";
-  const label = button.querySelector(".act-label");
-  if (label) label.textContent = saved ? "Saved" : "Save";
+  button.title = saved ? "Remove from Saved" : "Save for later";
 }
 
 // Feather "thumbs-up" and "thumbs-down" paths (MIT).
 const THUMB_UP = "M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3";
 const THUMB_DOWN = "M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17";
 const DOWN_REASONS = [
-  ["off_topic", "Off-topic"], ["clickbait", "Clickbait or hype"], ["seen_it", "Seen it"],
-  ["too_basic", "Too basic"], ["too_advanced", "Too advanced"],
+  ["off_topic", "Off-topic"], ["clickbait", "Clickbait or hype"], ["slop", "Slop"],
+  ["seen_it", "Seen it"], ["too_basic", "Too basic"], ["too_advanced", "Too advanced"],
 ];
 const reasonLabel = (reason) => DOWN_REASONS.find(([key]) => key === reason)?.[1] ?? "No reason given";
 
-function action(label, title, icon, props = {}) {
-  return el("button", { class: "act", type: "button", title, ...props },
-    lineIcon(icon), el("span", { class: "act-label", text: label }));
+function action(title, icon, props) {
+  return el("button", { class: "act", type: "button", title, ...props }, lineIcon(icon));
 }
 
 // A rating says why an item was good or bad, which a bookmark or an open cannot say.
@@ -83,17 +80,14 @@ function ratingControls(it, options, position) {
   const { rating, onRate } = options;
   if (!onRate) return { buttons: [], panel: null, hidden: null, skipped: false };
   const current = rating(it);
-  const up = action("Useful", "Useful. Show me more like this", THUMB_UP, {
+  const up = action("Useful. Show me more like this", THUMB_UP, {
     "aria-label": `Useful: ${it.title}`, "aria-pressed": String(current?.verdict === "up"),
   });
-  const down = action("Skip", "Not for me", THUMB_DOWN, {
+  const down = action("Skip", THUMB_DOWN, {
     "aria-label": `Skip: ${it.title}`, "aria-pressed": String(current?.verdict === "down"),
     "aria-expanded": "false",
   });
-  const note = el("span", {
-    class: "item-hidden-note",
-    text: current?.verdict === "down" ? `Skipped · ${reasonLabel(current.reason)}` : "",
-  });
+  const note = el("span", { class: "item-hidden-note" });
   const row = () => up.closest(".item");
 
   async function submit(verdict, reason) {
@@ -110,6 +104,7 @@ function ratingControls(it, options, position) {
         item.classList.remove("rating-open");
         if (verdict === "down") item.classList.add("rated-down");
       });
+      if (verdict === "down") fadeSkipped(item);
     } catch { /* onRate reports the failure */ } finally {
       item.removeAttribute("aria-busy");
     }
@@ -133,23 +128,10 @@ function ratingControls(it, options, position) {
   return { buttons: [up, down], panel, hidden, skipped: current?.verdict === "down" };
 }
 
-// Say who it is from when that is a named source. How a discovery matched stays in the tooltip.
-const FOLLOW = /^You follow /;
-
-function sourceBadge(it) {
+function sourceTarget(it) {
   const first = it.reasons?.[0] ?? "";
-  const tip = (it.reasons ?? []).join(" · ");
-  if (first.startsWith("You follow") || first.startsWith("From a source you follow")) {
-    const name = first.replace(FOLLOW, "");
-    return el("span", {
-      class: "badge followed", title: tip,
-      text: FOLLOW.test(first) ? `Following ${name}` : "Following",
-    });
-  }
-  if (first.startsWith("From ")) {
-    return el("span", { class: "badge curated", title: tip, text: first });
-  }
-  return null;
+  if (first === "From a source you follow" || first === "From a curated source") return null;
+  return /^(?:You follow|From) (.+)$/.exec(first)?.[1] ?? null;
 }
 
 // Cut-off descriptions float out in full on hover, over the card, so nothing moves.
@@ -166,10 +148,6 @@ function description(text, full, className) {
 
 function signals(it) {
   const parts = [];
-  const match = /([\d,]+) (?:points|upvotes)/.exec((it.reasons ?? []).join(" "));
-  const points = it.signals?.points ?? Number(match?.[1]?.replace(/,/g, ""));
-  const unit = it.provider === "hf_papers" ? "upvote" : "point";
-  if (Number.isFinite(points) && points > 0) parts.push(`${compactCount(points)} ${unit}${points === 1 ? "" : "s"}`);
   const views = it.youtube_statistics?.view_count;
   if (Number.isInteger(views)) parts.push(`${compactCount(views)} views`);
   const seconds = it.signals?.duration_seconds;
@@ -177,32 +155,22 @@ function signals(it) {
   return parts;
 }
 
-const DEPTH = { intro: "Intro", practitioner: "Practitioner", advanced: "Advanced" };
-const FORMAT = {
-  tutorial: "Tutorial", talk: "Talk", paper: "Paper", news: "News",
-  release: "Release", opinion: "Opinion", promo: "Promo", other: null,
-};
-
 function renderItem(it, options, position) {
   const { readSet, onOpen, onSave, savedKeys, saveReady } = options;
   const key = itemKey(it);
   // A judged item shows why to read it. The raw description is mostly noise by comparison.
   const why = it.judgment?.why;
   const snippet = why ? "" : cleanSnippet(it.snippet);
-  const meta = el("div", { class: "item-meta" },
-    sourceBadge(it),
-    it.judgment ? el("span", { class: "tag judged", text: DEPTH[it.judgment.depth] }) : null,
-    it.judgment && FORMAT[it.judgment.format]
-      ? el("span", { class: "tag judged", text: FORMAT[it.judgment.format] }) : null,
-    it.signals?.author ? el("span", { text: it.signals.author }) : null,
-    ...signals(it).map((text) => el("span", { text })),
-  );
-  // Where it came from and how old it is, readable at a glance by colour and initial.
+  const target = sourceTarget(it);
+  const author = it.signals?.author;
   const source = el("div", { class: "item-source", "data-source": it.provider },
     el("b", { "aria-hidden": "true", text: providerName(it.provider).charAt(0).toUpperCase() }),
-    el("span", { text: `${providerName(it.provider)} · ${timeAgo(it.published_at)}` }),
-    it.isNew ? el("span", { class: "dot-new", title: "New since the previous run" }) : null);
-  if (it.reasons?.length) source.title = it.reasons.join(" · ");
+    el("span", { class: "item-details", text: [
+      it.isNew ? "New" : null, providerName(it.provider), target,
+      author?.toLowerCase() === target?.toLowerCase() ? null : author, ...signals(it),
+    ].filter(Boolean).join(" · ") }));
+  // The line is cut to fit. Hovering shows all of it, and why the item was picked.
+  source.title = [source.lastChild.textContent, ...(it.reasons ?? [])].join("\n");
   const open = (event) => {
     if (event.currentTarget.getAttribute("href") === "#") {
       event.preventDefault();
@@ -217,25 +185,29 @@ function renderItem(it, options, position) {
     onclick: open,
     onauxclick: (event) => { if (event.button === 1) open(event); },
   },
-    el("div", { class: "item-main" },
-      source,
-      el("div", { class: "item-title", text: it.title }),
-      meta,
-      why ? description(why, why, "item-snippet item-judged") : null,
-      snippet ? description(snippet, cleanSnippet(it.snippet, 700), "item-snippet") : null,
-    ),
-    it.cover_url ? el("img", { class: "thumb", src: safeUrl(it.cover_url), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+    source,
+    it.cover_url ? el("img", {
+      class: "thumb", alt: "", loading: "lazy", referrerpolicy: "no-referrer",
+      onerror: (event) => event.currentTarget.remove(),
+      src: safeUrl(it.cover_url),
+    }) : null,
+    el("div", { class: "item-title", text: it.title }),
+    why ? description(why, why, "item-snippet item-judged") : null,
+    snippet ? description(snippet, cleanSnippet(it.snippet, 700), "item-snippet") : null,
   );
-  const button = action("Save", "Bookmark for later", SAVE_ICON, {
+  const button = action("Save for later", SAVE_ICON, {
     class: "act save-item", "data-item-key": key,
-    "aria-label": `Bookmark ${it.title}`, disabled: !saveReady,
+    "aria-label": `Save ${it.title}`, disabled: !saveReady,
     onclick: (event) => onSave(it, position, event.currentTarget),
   });
   updateSaveButton(button, savedKeys.has(key));
   const rating = ratingControls(it, options, position);
+  const age = el("time", {
+    class: "item-age", datetime: it.published_at, text: timeAgo(it.published_at),
+  });
   return el("div", {
-    class: "item" + (readSet.has(key) ? " read" : "") + (rating.skipped ? " rated-down" : ""),
-  }, link, el("div", { class: "item-actions" }, ...rating.buttons, button), rating.panel, rating.hidden);
+    class: "item" + (readSet.has(key) ? " read" : ""), hidden: rating.skipped,
+  }, link, el("div", { class: "item-actions" }, ...rating.buttons, button, age), rating.panel, rating.hidden);
 }
 
 function coverageLabel([represented, total]) {
@@ -282,8 +254,67 @@ export function renderLaneTabs(container, groups, total, active, onPick) {
     el("button", {
       class: "lane-tab", type: "button", "aria-pressed": String(active === key),
       onclick: () => onPick(key),
-    }, label, el("span", { class: "n", text: String(n) }));
-  container.append(tab("all", "All", total), ...groups.map((group) => tab(group.id, group.name, group.items.length)));
+    }, label, n == null ? null : el("span", { class: "n", text: String(n) }));
+  container.append(tab("all", "Briefing", null), ...groups.map((group) => tab(group.id, group.name, group.items.length)));
+}
+
+const topicOf = (it) => it.discovery_topic
+  ?? /^Covers ([^,]+)/.exec((it.reasons ?? []).find((reason) => reason.startsWith("Covers ")) ?? "")?.[1]
+  ?? "Other";
+
+function section(title, purpose, body) {
+  return el("article", { class: "bucket cards brief", "aria-label": title },
+    el("header", { class: "lane-head" },
+      el("div", {}, el("h2", { class: "bucket-title", text: title }),
+        el("p", { class: "lane-purpose", text: purpose }))),
+    body);
+}
+
+// One line per item, for lists that are scanned rather than read.
+function briefRow(it, options, position) {
+  const key = itemKey(it);
+  const row = el("li", { class: "brief-row" + (options.readSet.has(key) ? " read" : "") });
+  const open = (event) => {
+    if (event.currentTarget.getAttribute("href") === "#") return event.preventDefault();
+    row.classList.add("read");
+    options.onOpen(it, position);
+  };
+  row.append(
+    el("a", {
+      href: safeUrl(it.url), target: "_blank", rel: "noopener noreferrer", text: it.title,
+      onclick: open, onauxclick: (event) => { if (event.button === 1) open(event); },
+    }),
+    el("span", { class: "brief-meta", text: `${providerName(it.provider)} · ${timeAgo(it.published_at)}` }),
+  );
+  return row;
+}
+
+// The default view: the best of each lane, what is new, and releases, with no repeats.
+export function renderBriefing(container, groups, options) {
+  const ordered = groups.flatMap((group) => group.items);
+  const position = (it) => ordered.indexOf(it) + 1;
+  const picks = groups.map((group) => group.items[0]);
+  const isRelease = (it) => it.judgment?.format === "release";
+  const releases = ordered.filter((it) => isRelease(it) && !picks.includes(it));
+  const fresh = ordered.filter((it) => it.isNew && !picks.includes(it) && !isRelease(it));
+  const byTopic = Map.groupBy(fresh, topicOf);
+
+  container.replaceChildren(...[
+    section("Top picks", "The best item in each lane.",
+      el("div", { class: "bucket-body" }, picks.map((it) => renderItem(it, options, position(it))))),
+    fresh.length ? section("New since your last run", `${plural(fresh.length, "item")} by topic.`,
+      el("div", { class: "brief-list" }, [...byTopic].map(([topic, items]) =>
+        el("section", {}, el("h3", { text: topic }),
+          el("ul", {}, items.map((it) => briefRow(it, options, position(it)))))))) : null,
+    releases.length ? section("Releases", "Tools and models that shipped.",
+      el("ul", { class: "brief-list" }, releases.map((it) => briefRow(it, options, position(it))))) : null,
+  ].filter(Boolean));
+}
+
+// What a search, source or sort leaves, as one list across every lane.
+export function renderResults(container, items, options) {
+  container.replaceChildren(el("article", { class: "bucket cards", "aria-label": "Results" },
+    el("div", { class: "bucket-body" }, items.map((item, index) => renderItem(item, options, index + 1)))));
 }
 
 export function renderLaneFeed(container, groups, active, options) {
@@ -377,32 +408,6 @@ export function renderBuckets(container, groups, options) {
       el("div", { class: "bucket-body", id: bodyId }, isOpen
         ? items.map((item) => renderItem(item, options, ++position))
         : []),
-    ));
-  }
-}
-
-export function renderHistory(list, emptyEl, runs, currentId, onPick) {
-  list.replaceChildren();
-  emptyEl.hidden = runs.length > 0;
-  for (const run of runs) {
-    const groups = groupByProvider(run.items);
-    const fresh = run.items.filter((i) => i.isNew).length;
-    list.append(el("li", { class: "history-entry" },
-      el("button", {
-        class: "run-card", type: "button",
-        "aria-current": String(run.id === currentId),
-        onclick: () => onPick(run.id),
-      },
-        el("div", { class: "run-card-top" },
-          el("span", { class: "run-card-time", text: runTime(run.at) }),
-          el("span", { class: "run-card-count", text: plural(run.items.length, "item") }),
-        ),
-        el("div", { class: "run-card-sub", text: [
-          fresh ? `${fresh} new` : "",
-          groups.map(([provider, items]) => `${providerName(provider)} ${items.length}`).join(", "),
-        ].filter(Boolean).join(" · ") }),
-      ),
-      ...retrievalDetails(run),
     ));
   }
 }
